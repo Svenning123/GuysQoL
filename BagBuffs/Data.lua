@@ -23,7 +23,7 @@ bags.SLOTS = {
     heal    = { label = "Healing", roles = "HEALER" },
     int     = { label = "Intellect", roles = "CASTER HEALER HUNTER", conflict = "int" },
     spi     = { label = "Spirit", roles = "CASTER HEALER", conflict = "spirit" },
-    sta     = { label = "Stamina" },
+    sta     = { label = "Stamina", conflict = "fort" }, -- scrolls
     hp      = { label = "Maximum health" }, -- stacks with Power Word: Fortitude (confirmed in game)
     armor   = { label = "Armor", roles = "TANK MELEE" },
     mp5     = { label = "Mana regeneration", roles = "CASTER HEALER HUNTER" },
@@ -52,6 +52,7 @@ bags.EXTRA_SLOTS = {
 bags.CLASS_BUFFS = {
     ["Arcane Intellect"] = "int", ["Arcane Brilliance"] = "int",
     ["Divine Spirit"] = "spirit", ["Prayer of Spirit"] = "spirit",
+    ["Power Word: Fortitude"] = "fort", ["Prayer of Fortitude"] = "fort",
 }
 
 -- Stat words in food and scroll tooltips -> the slot that says who wants them.

@@ -111,10 +111,12 @@ local function AddBagsPage()
     BagCheckbox(page, "weapons", "Include weapon oils and stones", "Mark oils and stones when a weapon has none.")
 
     Header(layout, "In your bags")
+    BagCheckbox(page, "showGlow", "Highlight consumables",
+        "The green and orange glow on items in your bags. The icons and the list keep working without it.")
     BagCheckbox(page, "showBlocked", "Dim useless consumables",
         "Dim items that do nothing right now because of a class buff, such as Intellect elixirs with Arcane Intellect.")
     BagCheckbox(page, "showList", "Show list icon",
-        "A potion icon left of the bag's search box. Hover it for the consumables you carry that aren't active, and click one to use it.")
+        "A potion icon left of the bag's search box, or left of the options button in Bagnon. Hover it for the consumables you carry that aren't active, and click one to use it.")
 
     Header(layout, "On your screen")
     BagCheckbox(page, "showIndicator", "Show missing buffs icon",

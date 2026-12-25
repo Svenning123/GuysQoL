@@ -1,4 +1,4 @@
--- Bag indicators: draws the status on Blizzard's bag buttons.
+-- Bag indicators: draws the status on the bag buttons. Bagnon's window is handled in Bagnon.lua.
 
 local _, ns = ...
 local bags = ns.modules.bags
@@ -7,6 +7,7 @@ bags.defaults = {
     enabled = true,
     role = "AUTO",
     soonMinutes = 5,     -- 0 turns "running out" off
+    showGlow = true,     -- the green and orange highlight
     showBlocked = true,
     showList = true,
     showIndicator = true,
@@ -56,7 +57,7 @@ local function GetOverlay(button)
 end
 
 local function Draw(button, status, reason)
-    local color = COLORS[status]
+    local color = bags.db.showGlow and COLORS[status] or nil
     local blocked = status == "blocked" and bags.db.showBlocked
     if not color and not blocked then
         if overlays[button] then
@@ -109,14 +110,19 @@ function bags.ItemStatus(itemID, ctx)
     return bags.GetStatus(entry, ctx, override == "always")
 end
 
+-- Draws one bag button. Without ctx it is cleared.
+function bags.UpdateButton(button, bag, slot, ctx)
+    local itemID = ctx and C_Container.GetContainerItemID(bag, slot)
+    if itemID then
+        Draw(button, bags.ItemStatus(itemID, ctx))
+    else
+        Draw(button, nil)
+    end
+end
+
 local function UpdateFrame(frame, ctx)
     for _, button in frame:EnumerateValidItems() do
-        local itemID = ctx and C_Container.GetContainerItemID(button:GetBagID(), button:GetID())
-        if itemID then
-            Draw(button, bags.ItemStatus(itemID, ctx))
-        else
-            Draw(button, nil)
-        end
+        bags.UpdateButton(button, button:GetBagID(), button:GetID(), ctx)
     end
 end
 
@@ -135,6 +141,7 @@ local function RefreshAll()
     for _, frame in ipairs(BagFrames()) do
         if frame:IsShown() then UpdateFrame(frame, context) end
     end
+    bags.UpdateBagnon(context)
     local items, active
     if context then items, active = bags.CollectUsable(context) end
     bags.UpdateQuick(items, active)
@@ -147,7 +154,7 @@ local function AnyBagShown()
     for _, frame in ipairs(BagFrames()) do
         if frame:IsShown() then return true end
     end
-    return false
+    return bags.IsBagnonOpen()
 end
 
 local queued = false
@@ -174,6 +181,7 @@ function bags.OnLogin()
             bags.Refresh()
         end)
     end
+    bags.HookBagnon()
 
     local events = CreateFrame("Frame")
     events:RegisterUnitEvent("UNIT_AURA", "player")

@@ -1,5 +1,6 @@
--- Bag indicators: the potion icon left of the bag's search box. Shows how many of the consumables you carry
--- are worth using right now; hovering it opens a menu where clicking one uses it.
+-- Bag indicators: the potion icon left of the bag's search box, or at the top of Bagnon's window. Shows
+-- how many of the consumables you carry are worth using right now; hovering it opens a menu where clicking one
+-- uses it.
 --
 -- The menu holds secure buttons, and anything they are parented or anchored to becomes protected in combat.
 -- So the menu belongs to UIParent and is placed by screen position, never attached to the bag: otherwise
@@ -206,10 +207,8 @@ end
 -- Icon
 ---------------------------------------------------------------------------------------------------
 local function CreateIcon()
-    -- A child of the search box, so it follows that between the combined bag and the separate backpack.
     icon = CreateFrame("Frame", "GuysQoLBagList", BagItemSearchBox)
     icon:SetSize(20, 20)
-    icon:SetPoint("RIGHT", BagItemSearchBox, "LEFT", -10, 0)
     icon:EnableMouse(true)
     icon.texture = icon:CreateTexture(nil, "ARTWORK")
     icon.texture:SetAllPoints()
@@ -223,10 +222,27 @@ local function CreateIcon()
     end)
 end
 
+function bags.GetListIcon()
+    if not icon then CreateIcon() end
+    return icon
+end
+
+-- Puts the icon in the bag window you're using.
+function bags.PlaceListIcon()
+    if InCombatLockdown() then return end -- it is hidden then, and gets its place when combat ends
+    bags.GetListIcon()
+    if bags.PlaceIconInBagnon() then return end
+    -- A child of the search box, so it follows that between the combined bag and the separate backpack.
+    icon:SetParent(BagItemSearchBox)
+    icon:ClearAllPoints()
+    icon:SetPoint("RIGHT", BagItemSearchBox, "LEFT", -10, 0)
+end
+
 -- carried is nil while buffs can't be read or the indicators are off.
 function bags.UpdateList(carried, covered)
-    if not icon then CreateIcon() end
-    local shown = carried ~= nil and bags.db.showList
+    bags.GetListIcon()
+    bags.PlaceListIcon()
+    local shown = carried ~= nil and bags.db.showList and not bags.IsBagnonOffline()
     icon:SetShown(shown)
     if not shown then CloseMenu() return end
     items, active = carried, covered

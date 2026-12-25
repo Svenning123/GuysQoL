@@ -17,8 +17,9 @@ local hosts = {}
 ---------------------------------------------------------------------------------------------------
 -- Choosing the item
 ---------------------------------------------------------------------------------------------------
--- Clicked items whose buff isn't there yet: itemID -> { slots, count, at, wait, max }. Until the buff arrives,
--- nothing for the same slot is offered, so clicking fast can't use up a second one.
+-- Clicked items whose buff isn't there yet: itemID -> { slots, count, at, wait, max, used }. The icon stays on a
+-- clicked item until it has really been used (you have one less). After that, until the buff arrives, nothing for
+-- the same slot is offered, so clicking fast can't use up a second one.
 local pending = {}
 local FAILED, FAILED_WEAPON = 1.5, 4 -- seconds after which an unchanged item count means it wasn't used; oils have a cast time
 local ARRIVE, ARRIVE_FOOD = 6, 35    -- longest wait for the buff; Well Fed only comes after eating for a while
@@ -35,8 +36,9 @@ local function PrunePending(items, active)
     for _, item in ipairs(items) do byID[item.id] = item end
     for id, p in pairs(pending) do
         local item, elapsed = byID[id], GetTime() - p.at
+        if C_Item.GetItemCount(id) < p.count then p.used = true end
         local arrived = active[id] or (item and (item.status ~= "missing" or not Overlaps(item.slots, p.slots)))
-        local failed = elapsed >= p.wait and C_Item.GetItemCount(id) >= p.count
+        local failed = elapsed >= p.wait and not p.used
         if arrived or failed or elapsed >= p.max then pending[id] = nil end
     end
 end
@@ -46,6 +48,18 @@ local function IsWaiting(item)
         if Overlaps(item.slots, p.slots) then return true end
     end
     return false
+end
+
+-- The item's cooldown (its own or the global one): seconds left and full length, 0 when it's ready.
+local function GetCooldown(itemID)
+    local start, duration = C_Container.GetItemCooldown(itemID)
+    if not start or issecretvalue(start) or issecretvalue(duration) or duration == 0 then return 0, 0 end
+    return math.max(start + duration - GetTime(), 0), duration
+end
+
+-- Whether the game would accept a click right now.
+local function IsReady(itemID)
+    return GetCooldown(itemID) == 0 and not UnitCastingInfo("player")
 end
 
 -- Seconds until you can do the next thing: the cast time or the global cooldown, whichever is longer, as reported
@@ -81,13 +95,25 @@ function bags.UpdateQuick(items, active)
         return a.name < b.name
     end)
     remaining = bags.CountMissing(quick)
-    for _, item in ipairs(quick) do
-        if not IsWaiting(item) then
-            current = { id = item.id, name = item.name, weapon = item.weapon, slots = item.slots }
+    for _, item in ipairs(quick) do -- clicked, and not known to be used yet
+        if pending[item.id] and not pending[item.id].used then
+            current = { id = item.id, name = item.name, busy = true }
             return
         end
     end
-    if quick[1] then current = { id = quick[1].id, name = quick[1].name, busy = true } end
+    local pick -- an item with a longer cooldown of its own shouldn't hold up the others
+    for _, item in ipairs(quick) do
+        if not IsWaiting(item) then
+            local left, duration = GetCooldown(item.id)
+            if left == 0 or duration <= GCD then pick = item break end
+            pick = pick or item
+        end
+    end
+    if pick then
+        current = { id = pick.id, name = pick.name, weapon = pick.weapon, slots = pick.slots }
+    elseif quick[1] then
+        current = { id = quick[1].id, name = quick[1].name, busy = true }
+    end
 end
 
 function bags.HasQuick() return current ~= nil end
@@ -127,11 +153,25 @@ end
 local function UpdateButton()
     bags.SetUse(button, not current.busy and current or nil)
     button.itemID = current.id
-    bags.DrawCooldown(button)
     if GameTooltip:IsOwned(button) then ShowTooltip() end
 end
 
+-- A click the game would refuse, during the global cooldown or a cast, is swallowed. The item stays on offer, so
+-- clicking on uses it as soon as it's ready.
+local swallowed = false
+
+local function BeforeClick()
+    if InCombatLockdown() or not current or current.busy or IsReady(current.id) then return end
+    swallowed = true
+    bags.SetUse(button, nil)
+end
+
 local function OnClicked()
+    if swallowed then
+        swallowed = false
+        if current and not InCombatLockdown() then UpdateButton() end
+        return
+    end
     if not current or current.busy or InCombatLockdown() then return end
     local food = tContains(current.slots, "wellfed")
     local wait = current.weapon and FAILED_WEAPON or FAILED
@@ -151,10 +191,7 @@ local function CreateButton()
     button:RegisterForClicks("LeftButtonUp")
     button:SetAttribute("useOnKeyDown", false) -- one click, one use, whatever the action bar setting is
     button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    button.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
-    button.cooldown:SetAllPoints()
-    button.cooldown:SetHideCountdownNumbers(true)
-    button.cooldown:SetDrawEdge(false)
+    button:SetScript("PreClick", BeforeClick)
     button:SetScript("PostClick", OnClicked)
     button:SetScript("OnEnter", ShowTooltip)
     button:SetScript("OnLeave", GameTooltip_Hide)
@@ -194,6 +231,15 @@ end
 ---------------------------------------------------------------------------------------------------
 function bags.AddQuickHost(host)
     hosts[#hosts + 1] = host
+    host.cooldown = CreateFrame("Cooldown", nil, host, "CooldownFrameTemplate")
+    host.cooldown:SetAllPoints()
+    host.cooldown:SetHideCountdownNumbers(true)
+    host.cooldown:SetDrawEdge(false)
+    -- Keeps the number above the cooldown.
+    local front = CreateFrame("Frame", nil, host)
+    front:SetAllPoints()
+    front:SetFrameLevel(host.cooldown:GetFrameLevel() + 1)
+    host.count:SetParent(front)
     host.border = CreateFrame("Frame", nil, host, "BackdropTemplate")
     host.border:SetPoint("TOPLEFT", -1, 1)
     host.border:SetPoint("BOTTOMRIGHT", 1, -1)
@@ -202,9 +248,15 @@ function bags.AddQuickHost(host)
     host.border:Hide()
 end
 
+local function DrawHostCooldown(host)
+    host.itemID = current and current.id
+    if current then bags.DrawCooldown(host) else CooldownFrame_Set(host.cooldown, 0, 0, 0) end
+end
+
 -- Draws an icon as the item to use. Returns false when there is none, and the icon should look normal.
 function bags.DrawQuick(host)
     host.border:SetShown(current ~= nil)
+    DrawHostCooldown(host)
     host.texture:SetTexture(current and C_Item.GetItemIconByID(current.id) or bags.ICON)
     if not current then return false end
     host.texture:SetDesaturated(current.busy == true)
@@ -221,7 +273,9 @@ events:SetScript("OnEvent", function(_, event)
         HideButton()
     elseif event == "MODIFIER_STATE_CHANGED" then -- Ctrl-click belongs to the icon underneath
         bags.RefreshQuickButton()
-    elseif button and button:IsShown() then
-        bags.DrawCooldown(button)
+    else
+        for _, host in ipairs(hosts) do
+            if host:IsVisible() then DrawHostCooldown(host) end
+        end
     end
 end)
