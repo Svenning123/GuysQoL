@@ -1,13 +1,13 @@
 -- Posting runs to guild chat: by hand with the Share buttons, and new best times after asking.
+-- The game blocks messages an addon sends by itself, for example from a timer. So everything is sent directly in the
+-- OnClick of a button, as one message per click.
 
 local _, ns = ...
 local splits = ns.modules.splits
 
 local SETTLE = 15 -- seconds a finish must stand before it counts as a new best time, so a wrong click can be undone
-local MAX_LENGTH = 250
 
-local outbox = {}
-local pending -- { run, best (the time to beat), at }
+local pending -- { run, best (the total to beat, or nil), at }
 
 local function ChatLocked()
     if not C_ChatInfo.InChatMessagingLockdown then return false end
@@ -15,72 +15,73 @@ local function ChatLocked()
     return (issecretvalue and issecretvalue(locked)) or locked == true
 end
 
-local function Title(route) return "Zul'Farrak " .. (route and route .. " " or "") .. "run" end
+-- Pyramid and no skip kill the same bosses, so the guild sees both as a full run, with one personal best for the two.
+local GUILD_ROUTES = { skip = "skip", pyramid = "full", ["no skip"] = "full" }
 
--- The messages for a run as kept in the history.
-function splits.GetShareLines(entry)
-    local lines = {}
-    local best = entry.route and splits.db.best[entry.route]
-    if entry.total then
-        local text = Title(entry.route) .. ": " .. splits.FormatTime(entry.total)
-        if not best or entry.total <= best.total then text = text .. " (personal best)"
-        else text = text .. " (best " .. splits.FormatTime(best.total) .. ")" end
-        lines[1] = text
-    else
-        lines[1] = Title(entry.route) .. (entry.current and ", still going" or ", not finished")
+local function GetGuildBest(route)
+    local fastest
+    for other, best in pairs(splits.db.best) do
+        if GUILD_ROUTES[other] == GUILD_ROUTES[route] then fastest = math.min(best.total, fastest or best.total) end
     end
+    return fastest
+end
+
+local function Title(route) return "ZF" .. (route and " (" .. GUILD_ROUTES[route] .. ")" or "") end
+local function NewBest(route, total) return Title(route) .. ": " .. splits.FormatTime(total) .. " (New PB!)" end
+
+-- The message for a run as kept in the history. With every split it is about 210 characters; the game allows 255.
+function splits.GetShareText(entry, withSplits)
+    local text
+    if entry.total then
+        local best = GetGuildBest(entry.route)
+        if not best or entry.total <= best then text = NewBest(entry.route, entry.total)
+        else text = Title(entry.route) .. ": " .. splits.FormatTime(entry.total) .. " (PB " .. splits.FormatTime(best) .. ")" end
+    else
+        text = Title(entry.route) .. (entry.current and ", still going" or ", not finished")
+    end
+    if not withSplits then return text end
     local done = {}
     for _, step in ipairs(splits.STEPS) do
         local at = entry.at and entry.at[step.id]
         if at then done[#done + 1] = { at = at, text = step.short .. " " .. splits.FormatTime(at), order = #done } end
     end
     table.sort(done, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.order < b.order end)
-    local line
-    for _, split in ipairs(done) do
-        if line and #line + #split.text + 2 > MAX_LENGTH then
-            lines[#lines + 1] = line
-            line = nil
-        end
-        line = line and line .. ", " .. split.text or split.text
-    end
-    lines[#lines + 1] = line
-    return lines
+    for i, split in ipairs(done) do text = text .. (i == 1 and " - " or ", ") .. split.text end
+    return text:sub(1, 255)
 end
 
-local function Send(lines)
-    for _, line in ipairs(lines) do outbox[#outbox + 1] = line end
-    if ChatLocked() then ns.Print("the game blocks addon messages right now. Your run is posted as soon as it can be.") end
-end
-
-function splits.Share(entry)
-    if not entry then return end
+-- Only call this from a click. Returns whether it was sent.
+local function Send(text)
     if not IsInGuild() then
         ns.Print("you're not in a guild.")
-    elseif #outbox == 0 then -- a second click while the first is waiting does nothing
-        Send(splits.GetShareLines(entry))
+    elseif ChatLocked() then
+        ns.Print("the game blocks addon messages right now. Try again in a moment.")
+    else
+        C_ChatInfo.SendChatMessage(text, "GUILD")
+        return true
     end
+    return false
+end
+
+function splits.Share(entry, withSplits)
+    if entry then Send(splits.GetShareText(entry, withSplits)) end
 end
 
 local prompt
 
-local function Answer(yes)
-    local message = prompt.message
-    prompt:Hide()
-    if prompt.remember:GetChecked() then
-        splits.db.guildPost = yes and "ALWAYS" or "NEVER"
-        ns.Print("new best times are " .. (yes and "always" or "never") .. " posted to guild chat from now on. Change it with /guys.")
-    end
-    if yes then Send({ message }) end
+local function Never()
+    splits.db.guildPost = "NEVER"
+    ns.Print("you won't be asked to post new best times again. Change it with /guys.")
 end
 
 local function CreatePrompt()
     prompt = CreateFrame("Frame", "GuysQoLGuildPrompt", UIParent)
     prompt:Hide()
-    prompt:SetSize(360, 150)
+    prompt:SetSize(360, 120)
     prompt:SetPoint("TOP", 0, -180)
     prompt:SetFrameStrata("DIALOG")
     prompt:EnableMouse(true)
-    tinsert(UISpecialFrames, "GuysQoLGuildPrompt") -- Escape closes it: nothing is posted or remembered
+    tinsert(UISpecialFrames, "GuysQoLGuildPrompt") -- Escape closes it: nothing is posted
     local bg = prompt:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(0.05, 0.05, 0.07, 0.94)
@@ -92,37 +93,29 @@ local function CreatePrompt()
     prompt.preview:SetPoint("TOP", 0, -36)
     prompt.preview:SetWidth(330)
 
-    prompt.remember = CreateFrame("CheckButton", nil, prompt, "UICheckButtonTemplate")
-    prompt.remember:SetSize(24, 24)
-    prompt.remember:SetPoint("BOTTOMLEFT", 105, 44)
-    local label = prompt:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    label:SetPoint("LEFT", prompt.remember, "RIGHT", 2, 0)
-    label:SetText("Remember my choice")
-    prompt.remember:SetHitRectInsets(0, -140, 0, 0) -- the label can be clicked too
-
-    local function Button(text, x, yes)
+    local function Button(text, x, onClick)
         local button = CreateFrame("Button", nil, prompt, "UIPanelButtonTemplate")
-        button:SetSize(110, 24)
+        button:SetSize(105, 24)
         button:SetPoint("BOTTOM", x, 14)
         button:SetText(text)
-        button:SetScript("OnClick", function() Answer(yes) end)
+        button:SetScript("OnClick", onClick)
         return button
     end
-    prompt.yes = Button("Yes", -60, true)
-    prompt.no = Button("No", 60, false)
+    -- Stays open when it couldn't be sent, to try again.
+    prompt.yes = Button("Post", -112, function() if Send(prompt.message) then prompt:Hide() end end)
+    prompt.no = Button("Not now", 0, function() prompt:Hide() end)
+    prompt.never = Button("Never ask", 112, function() Never() prompt:Hide() end)
 end
 
 local function Ask(message)
     if not prompt then CreatePrompt() end
     prompt.message = message
     prompt.preview:SetText(message)
-    prompt.remember:SetChecked(false)
     prompt:Show()
 end
 
--- Called when a run is finished, with the best time before it.
-function splits.OnFinished(run, best)
-    pending = { run = run, best = best, at = GetServerTime() }
+function splits.OnFinished(run)
+    pending = { run = run, best = GetGuildBest(run.route), at = GetServerTime() }
 end
 
 -- Called a few times a second.
@@ -132,13 +125,8 @@ function splits.UpdateShare()
         pending = nil
         local finished = splits.FinishedAt(run)
         local total = finished and finished - run.start
-        if total and splits.db.guildPost ~= "NEVER" and IsInGuild() and (not best or total < best.total) then
-            local text = Title(run.route) .. ": " .. splits.FormatTime(total) .. ", a new personal best"
-            text = text .. (best and " by " .. splits.FormatTime(best.total - total) .. "!" or "!")
-            if splits.db.guildPost == "ALWAYS" then Send({ text }) else Ask(text) end
+        if total and splits.db.guildPost ~= "NEVER" and IsInGuild() and (not best or total < best) then
+            Ask(NewBest(run.route, total))
         end
-    end
-    if #outbox > 0 and not ChatLocked() then
-        C_ChatInfo.SendChatMessage(table.remove(outbox, 1), "GUILD")
     end
 end

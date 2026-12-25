@@ -148,10 +148,10 @@ function splits.NewShareButton(parent, name, getEntry)
         local entry = getEntry()
         if entry then
             entry.current = entry.current or (not entry.total and splits.IsInside() and entry.start == splits.GetRun().start) or nil
-            splits.Share(entry)
+            splits.Share(entry, IsShiftKeyDown())
         end
     end)
-    AddTooltip(button, { "Post this run and its splits to guild chat." })
+    AddTooltip(button, { "Click: post this run to guild chat.", "Shift-click: post it with all its splits." })
     return button
 end
 

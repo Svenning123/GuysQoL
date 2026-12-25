@@ -168,7 +168,7 @@ local function Mark(id, how, time, guess)
         elseif total < best.total then text = text .. ", a new best by " .. splits.FormatTime(best.total - total) .. "!"
         else text = text .. ", " .. splits.FormatTime(total - best.total) .. " behind your best." end
         ns.Print(text)
-        splits.OnFinished(run, best)
+        splits.OnFinished(run)
     end
     Refresh()
 end
@@ -526,6 +526,7 @@ function splits.OnLogin()
             entry.long = nil
         end
     end
+    if db.guildPost == "ALWAYS" then db.guildPost = "ASK" end -- before 0.11.2; the game only allows it from a click
     for i = #(db.log or {}), 1, -1 do
         if db.log[i]:find("instance Cast", 1, true) then table.remove(db.log, i) end
     end

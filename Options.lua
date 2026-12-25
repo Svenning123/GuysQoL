@@ -86,10 +86,10 @@ local function AddSplitsPage()
         return Proxy(page, "SPLITS_ENABLED", Settings.VarType.Boolean, "Zul'Farrak splits", true,
             function() return splits.db.enabled end, splits.SetEnabled)
     end, "A speedrun timer under the panel while you're in Zul'Farrak, compared to your best run. It becomes a skip run when Ukorz dies first, a pyramid run when the Executioner does, and a no skip run when you finish the stair event before Ukorz. Click its title to switch by hand. The cage, the boss spawn and Bly can be clicked if they were missed.")
-    Dropdown(page, Proxy(page, "SPLITS_GUILD_POST", Settings.VarType.String, "Post new best times to guild chat", splits.defaults.guildPost,
+    Dropdown(page, Proxy(page, "SPLITS_GUILD_POST", Settings.VarType.String, "New best times in guild chat", splits.defaults.guildPost,
         function() return splits.db.guildPost end, function(value) splits.db.guildPost = value end),
-        { { "ASK", "Ask me" }, { "ALWAYS", "Always" }, { "NEVER", "Never" } },
-        "One line in guild chat when you beat your best Zul'Farrak time for that kind of run.")
+        { { "ASK", "Ask to post" }, { "NEVER", "Never" } },
+        "Asks to post one line to guild chat when you beat your best Zul'Farrak time for that kind of run. The game doesn't let addons post without a click.")
     layout:AddInitializer(CreateSettingsButtonInitializer("Past runs", "Show", splits.ToggleDrops,
         "Your past runs with their time, coins and loot. Also opens by right-clicking the instance panel or the title of the splits.", true))
 end
