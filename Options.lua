@@ -85,7 +85,10 @@ local function AddSplitsPage()
     local page, layout = NewPage("Zul'Farrak splits", function(page)
         return Proxy(page, "SPLITS_ENABLED", Settings.VarType.Boolean, "Zul'Farrak splits", true,
             function() return splits.db.enabled end, splits.SetEnabled)
-    end, "A speedrun timer under the panel while you're in Zul'Farrak, compared to your best run. It becomes a skip run when Ukorz dies first, a pyramid run when the Executioner does, and a no skip run when you finish the stair event before Ukorz. Click its title to switch by hand. The cage, the boss spawn and Bly can be clicked if they were missed.")
+    end, "A speedrun timer under the panel while you're in Zul'Farrak, compared to your best run. It becomes a full run once the Executioner is dead, and a skip run when Ukorz, Velratha or Gahz'rilla dies first. The last bosses can be killed in any order. Click its title to switch by hand. The cage, the boss spawn, Sezz'ziz + Nekrum and Bly can be clicked if they were missed.")
+    Settings.CreateCheckbox(page, Proxy(page, "SPLITS_AUTO_LOOT", Settings.VarType.Boolean, "Auto loot, only coins from bosses", splits.defaults.autoLoot,
+        function() return splits.db.autoLoot end, splits.SetAutoLoot),
+        "Only in Zul'Farrak: loots everything from normal mobs and chests, but only the coins from bosses, and closes their window. Works whether or not the game's own auto loot is on. Hold your auto loot key to take everything from a boss.")
     Dropdown(page, Proxy(page, "SPLITS_GUILD_POST", Settings.VarType.String, "New best times in guild chat", splits.defaults.guildPost,
         function() return splits.db.guildPost end, function(value) splits.db.guildPost = value end),
         { { "ASK", "Ask to post" }, { "NEVER", "Never" } },

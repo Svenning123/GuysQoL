@@ -15,25 +15,16 @@ local function ChatLocked()
     return (issecretvalue and issecretvalue(locked)) or locked == true
 end
 
--- Pyramid and no skip kill the same bosses, so the guild sees both as a full run, with one personal best for the two.
-local GUILD_ROUTES = { skip = "skip", pyramid = "full", ["no skip"] = "full" }
+local function GetBestTotal(route) return splits.db.best[route] and splits.db.best[route].total end
 
-local function GetGuildBest(route)
-    local fastest
-    for other, best in pairs(splits.db.best) do
-        if GUILD_ROUTES[other] == GUILD_ROUTES[route] then fastest = math.min(best.total, fastest or best.total) end
-    end
-    return fastest
-end
-
-local function Title(route) return "ZF" .. (route and " (" .. GUILD_ROUTES[route] .. ")" or "") end
+local function Title(route) return "ZF" .. (route and " (" .. route .. ")" or "") end
 local function NewBest(route, total) return Title(route) .. ": " .. splits.FormatTime(total) .. " (New PB!)" end
 
 -- The message for a run as kept in the history. With every split it is about 210 characters; the game allows 255.
 function splits.GetShareText(entry, withSplits)
     local text
     if entry.total then
-        local best = GetGuildBest(entry.route)
+        local best = GetBestTotal(entry.route)
         if not best or entry.total <= best then text = NewBest(entry.route, entry.total)
         else text = Title(entry.route) .. ": " .. splits.FormatTime(entry.total) .. " (PB " .. splits.FormatTime(best) .. ")" end
     else
@@ -115,7 +106,7 @@ local function Ask(message)
 end
 
 function splits.OnFinished(run)
-    pending = { run = run, best = GetGuildBest(run.route), at = GetServerTime() }
+    pending = { run = run, best = GetBestTotal(run.route), at = GetServerTime() }
 end
 
 -- Called a few times a second.

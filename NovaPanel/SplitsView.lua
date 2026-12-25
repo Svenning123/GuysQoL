@@ -9,7 +9,8 @@ local KEEP_AFTER_LEAVING = 300 -- seconds the list stays up outside the instance
 
 local frame
 local rows = {}
-local ROUTE_NAMES = { skip = "Skip", pyramid = "Pyramid", ["no skip"] = "No skip" }
+local ROUTE_NAMES = { skip = "Skip", full = "Full" }
+local LOOTED, NOT_LOOTED = "|TInterface\\AddOns\\GuysQoL\\NovaPanel\\Looted:12:12|t ", "|TInterface\\AddOns\\GuysQoL\\NovaPanel\\NotLooted:12:12|t "
 
 local function Text(parent, size, justify)
     local t = parent:CreateFontString(nil, "OVERLAY")
@@ -74,6 +75,16 @@ local function SetDelta(text, delta)
     if delta > 0 then text:SetTextColor(1, 0.4, 0.35) else text:SetTextColor(0.35, 1, 0.45) end
 end
 
+-- Every boss with an eye until it is looted, and then a checkmark.
+local function GetRowText(step, run)
+    if not step.bosses then return step.name end
+    local parts = {}
+    for i, boss in ipairs(step.bosses) do
+        parts[i] = (run.looted and run.looted[boss[2]] and LOOTED or NOT_LOOTED) .. boss[1]
+    end
+    return table.concat(parts, " + ")
+end
+
 local moneyRun, moneyAt
 local function UpdateMoney(run, now)
     if moneyRun == run and now - moneyAt < 2 then return end
@@ -97,16 +108,14 @@ function splits.UpdateView()
     frame.total:SetText(splits.FormatTime((finished or now) - run.start))
     if finished then frame.total:SetTextColor(0.35, 1, 0.45) else frame.total:SetTextColor(1, 1, 1) end
 
-    local steps = splits.GetSteps(run)
-    local currentFound = finished ~= nil
+    local steps, nextID = splits.GetSteps(run)
     for i, step in ipairs(steps) do
         local row = GetRow(i)
         row.step = step
         row:EnableMouse(step.manual or false)
-        row.name:SetText(step.name)
+        row.name:SetText(GetRowText(step, run))
         local at, bestAt = run.at[step.id], best and best.at[step.id]
-        local isCurrent = not at and not currentFound
-        if isCurrent then currentFound = true end
+        local isCurrent = not finished and step.id == nextID
         row.current:SetShown(isCurrent)
         if at then
             row.name:SetTextColor(1, 1, 1)
@@ -169,8 +178,9 @@ function splits.CreateView()
     header:SetScript("OnClick", function(_, button)
         if button == "RightButton" then splits.ToggleDrops() else splits.ToggleRoute() end
     end)
-    AddTooltip(header, { "Left-click: switch between skip, pyramid and no skip.", "Right-click: past runs and their loot.", "It switches by itself: skip when Ukorz dies first, pyramid when the Executioner does,",
-        "and no skip when Sezz'ziz and Nekrum spawn before Ukorz is dead." })
+    AddTooltip(header, { "Left-click: switch between skip and full.", "Right-click: past runs and their loot.", "It switches by itself: full once the Executioner is dead, and skip when Ukorz, Velratha or Gahz'rilla dies first.",
+        "The last bosses can be killed in any order.",
+        "An eye by a boss: not looted yet. A checkmark: you took its coins." })
     frame.route = Text(header, 12, "LEFT")
     frame.route:SetPoint("LEFT", PAD, 0)
     frame.total = Text(header, 14, "RIGHT")

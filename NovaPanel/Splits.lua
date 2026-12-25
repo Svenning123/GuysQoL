@@ -3,16 +3,16 @@
 -- Forever hides the names and IDs of mobs in dungeons and has no combat log for addons, so:
 --   bosses   encounter events, which are exact
 --   cage     the "Unlocking" cast; looting the Executioner's Key counts until that is seen
---   spawn    the last elite that died before the bosses were noticed: a hostile boss unit in view once every other boss
---            is dead, or else the start of their fight
+--   spawn    Sezz'ziz in view (the only level 47 elite with mana), a hostile boss unit in view once every other boss is
+--            dead, or else the start of their fight
 --   Bly      has no encounter: the last kill of the fight after talking to him, or the last one before his corpse
 --            is looted when someone else did the talking
--- Cage, spawn and Bly can also be set by hand in the panel.
+-- Cage, spawn, Sezz'ziz + Nekrum (when one of them despawned) and Bly can also be set by hand in the panel.
 
 local _, ns = ...
 local splits = ns.NewModule("splits")
 
-splits.defaults = { enabled = true, guildPost = "ASK", best = {}, history = {} }
+splits.defaults = { enabled = true, guildPost = "ASK", autoLoot = false, best = {}, history = {} }
 
 local MAP = 209
 local UKORZ, NEKRUM, SEZZIZ = 600, 598, 599 -- encounter IDs
@@ -22,25 +22,32 @@ local KEY_ITEM, UNLOCKING = 8444, 10738
 local SPAWN_NPCS = { [7796] = true, [7275] = true }
 
 -- pyramid: not part of skip runs. manual: can be missed, so it can be set by hand.
--- optional: a run without it still counts.
+-- optional: a run without it still counts. bosses: whose corpses to loot, as { name, npc ID }; they make up the name.
 local STEPS = {
-    { id = "antusul", name = "Antu'sul", short = "Antu'sul", encounters = { 595 } },
-    { id = "theka", name = "Theka the Martyr", short = "Theka", encounters = { 596 } },
-    { id = "zumrah", name = "Witch Doctor Zum'rah", short = "Zum'rah", encounters = { 597 } },
+    { id = "antusul", bosses = { { "Antu'sul", "8127" } }, short = "Antu'sul", encounters = { 595 } },
+    { id = "theka", bosses = { { "Theka the Martyr", "7272" } }, short = "Theka", encounters = { 596 } },
+    { id = "zumrah", bosses = { { "Witch Doctor Zum'rah", "7271" } }, short = "Zum'rah", encounters = { 597 } },
     { id = "cage", name = "Bly's cage opened", short = "Cage", pyramid = true, manual = true, optional = true },
-    { id = "ukorz", name = "Ruuzlu + Chief Ukorz", short = "Ukorz", encounters = { UKORZ } },
-    { id = "velratha", name = "Hydromancer Velratha", short = "Velratha", encounters = { 593 } },
-    { id = "gahzrilla", name = "Gahz'rilla", short = "Gahz'rilla", encounters = { 594 } },
+    { id = "ukorz", bosses = { { "Ruuzlu", "7797" }, { "Chief Ukorz", "7267" } }, short = "Ukorz", encounters = { UKORZ } },
+    { id = "velratha", bosses = { { "Hydromancer Velratha", "7795" } }, short = "Velratha", encounters = { 593 } },
+    { id = "gahzrilla", bosses = { { "Gahz'rilla", "7273" } }, short = "Gahz'rilla", encounters = { 594 } },
     { id = "spawn", name = "Sezz'ziz + Nekrum spawn", short = "Bosses spawn", pyramid = true, manual = true, optional = true },
-    { id = "pyramid", name = "Sezz'ziz + Nekrum", short = "Sezz'ziz + Nekrum", pyramid = true, encounters = { NEKRUM, SEZZIZ } },
-    { id = "bly", name = "Sergeant Bly", short = "Bly", pyramid = true, manual = true },
+    { id = "pyramid", bosses = { { "Sezz'ziz", "7275" }, { "Nekrum", "7796" } }, short = "Sezz'ziz + Nekrum", pyramid = true, manual = true, encounters = { NEKRUM, SEZZIZ } },
+    { id = "bly", bosses = { { "Sergeant Bly", "7604" } }, short = "Bly", pyramid = true, manual = true },
 }
+for _, step in ipairs(STEPS) do
+    if not step.name then
+        local names = {}
+        for i, boss in ipairs(step.bosses) do names[i] = boss[1] end
+        step.name = table.concat(names, " + ")
+    end
+end
 splits.STEPS = STEPS
--- In a no skip run you stay at the stairs until the event is over, and do the other bosses after it.
-local NO_SKIP_ORDER = { "antusul", "theka", "zumrah", "cage", "spawn", "pyramid", "bly", "ukorz", "velratha", "gahzrilla" }
-local NEXT_ROUTE = { skip = "pyramid", pyramid = "no skip", ["no skip"] = "skip" }
-local stepByID = {}
-for _, step in ipairs(STEPS) do stepByID[step.id] = step end
+-- The last three parts of the instance can be done in any order. What belongs together:
+local PARTS = { cage = "stairs", spawn = "stairs", pyramid = "stairs", bly = "stairs", ukorz = "ukorz", velratha = "water", gahzrilla = "water" }
+local STAIRS = { "cage", "spawn", "pyramid", "bly" } -- always in this order
+local stepByID, stepIndex = {}, {}
+for i, step in ipairs(STEPS) do stepByID[step.id], stepIndex[step.id] = step, i end
 local stepByEncounter = {}
 for _, step in ipairs(STEPS) do
     for _, id in ipairs(step.encounters or {}) do stepByEncounter[id] = step end
@@ -50,7 +57,6 @@ local db
 local inside = false
 local enteredAt, ghostLeft
 local lastKill, blyFight -- blyFight: kills since talking to Bly, or nil
-local bossKill -- when another boss died: that kill has nothing to do with the stairs
 local NpcID, Note, MarkSpawn
 
 local function Plain(v)
@@ -67,13 +73,13 @@ end
 
 ---------------------------------------------------------------------------------------------------- runs
 -- A run is { start, route, at = { [step id] = server time }, dead = { [encounter] = time }, guess = { [step id] = true } }.
--- route is nil until Ukorz (skip) or the Executioner (pyramid) died. It becomes "no skip" when the bosses of the stair
--- event are there before Ukorz died.
+-- route is "skip" (without the stair event and Bly) or "full". It is nil until one of the last three parts was started.
+-- looted = { [npc ID] = true } for the bosses, see Looting.lua.
 -- db.run is the current one. db.held is the one before it, as long as
 -- we could still be in its instance.
 
 local function NewRun(start)
-    lastKill, blyFight, bossKill = nil, nil, nil
+    lastKill, blyFight = nil, nil
     splits.ForgetPlates()
     return { start = start, at = {}, dead = {}, guess = {} }
 end
@@ -81,7 +87,7 @@ end
 function splits.GetRun() return db.run end
 function splits.IsInside() return inside end
 
--- The best run to compare with. Before the route is known: the fastest of both for every step, without a total.
+-- The best run to compare with. Before the route is known: the faster of both for every step, without a total.
 function splits.GetBest(run)
     if run.route then return db.best[run.route] end
     local fastest = { at = {} }
@@ -91,31 +97,73 @@ function splits.GetBest(run)
     return fastest
 end
 
+local function IsPartOf(step, run) return run.route == "full" or not step.pyramid end
+
+-- The steps in the order of this run: what is done, by time, and then what is left. For that the order of your best run is expected,
+-- after finishing the part you're in. The second result is the ID of the step to do next.
 function splits.GetSteps(run)
-    local out = {}
-    if run.route == "no skip" then
-        for i, id in ipairs(NO_SKIP_ORDER) do out[i] = stepByID[id] end
-        return out
-    end
+    local best = run.route and db.best[run.route]
+    local out, left, order, last = {}, {}, {}, nil
     for _, step in ipairs(STEPS) do
-        if run.route == "pyramid" or not step.pyramid then out[#out + 1] = step end
+        if IsPartOf(step, run) then
+            local at = run.at[step.id]
+            if at then
+                order[step.id] = at
+                out[#out + 1] = step
+                if not last or at >= run.at[last] then last = step.id end
+            else
+                left[#left + 1] = step
+                order[step.id] = best and best.at[step.id] or nil
+            end
+        end
     end
-    return out
+    -- Without a time: just before the next thing at the stairs. That also goes for a split that was missed.
+    local missed, nextTime, nextDone = {}, nil, false
+    for i = #STAIRS, 1, -1 do
+        local id = STAIRS[i]
+        if run.at[id] then
+            nextTime, nextDone = run.at[id], true
+        elseif nextDone then
+            missed[id], order[id] = true, nextTime
+        else
+            order[id] = order[id] or nextTime
+            nextTime = order[id]
+        end
+    end
+    for i = #left, 1, -1 do
+        if missed[left[i].id] then out[#out + 1] = table.remove(left, i) end
+    end
+    local function Earlier(a, b)
+        local x, y = order[a.id] or math.huge, order[b.id] or math.huge
+        if x ~= y then return x < y end
+        return stepIndex[a.id] < stepIndex[b.id]
+    end
+    table.sort(out, Earlier)
+    local part = last and last ~= "cage" and PARTS[last] -- after opening the cage you may well go elsewhere
+    table.sort(left, function(a, b)
+        local x, y = part and PARTS[a.id] == part or false, part and PARTS[b.id] == part or false
+        if x ~= y then return x end
+        return Earlier(a, b)
+    end)
+    for _, step in ipairs(left) do out[#out + 1] = step end
+    return out, left[1] and left[1].id or missed.pyramid and "pyramid" or nil
 end
 
 -- When the run was finished, or nil while steps are missing.
 function splits.FinishedAt(run)
     local last = 0
-    for _, step in ipairs(splits.GetSteps(run)) do
-        local t = run.at[step.id]
-        if not t and not step.optional then return nil end
-        last = math.max(last, t or 0)
+    for _, step in ipairs(STEPS) do
+        if IsPartOf(step, run) then
+            local t = run.at[step.id]
+            if not t and not step.optional then return nil end
+            last = math.max(last, t or 0)
+        end
     end
     return last
 end
 
 -- Puts a run in the history, and stores it if it is the best one. Only done once the next run has started, because a skip run
--- turns into a pyramid run when the cage is opened after Gahz'rilla.
+-- turns into a full run when the cage is opened after Gahz'rilla.
 local function Conclude(run)
     if not run then return end
     splits.Archive(run)
@@ -127,15 +175,6 @@ local function Conclude(run)
     local new = { total = total, at = {} }
     for id, t in pairs(run.at) do new.at[id] = t - run.start end
     db.best[run.route] = new
-end
-
-local function UpdateRoute(run)
-    local ukorz, event = run.at.ukorz, run.at.spawn or run.at.pyramid
-    if event then
-        run.route = (not ukorz or ukorz > event) and "no skip" or "pyramid"
-    elseif ukorz or run.route ~= "no skip" then -- it may have been chosen by hand before the event
-        run.route = "pyramid"
-    end
 end
 
 local DecideHeld
@@ -153,9 +192,9 @@ local function Mark(id, how, time, guess)
     local wasFinished = splits.FinishedAt(run)
     run.at[id] = time or GetServerTime()
     run.guess[id] = guess or nil
-    if stepByID[id].pyramid or (id == "ukorz" and run.route == "no skip") then
-        UpdateRoute(run)
-    elseif id == "ukorz" and not run.route then
+    if stepByID[id].pyramid then
+        run.route = "full"
+    elseif PARTS[id] and not run.route then
         run.route = "skip"
     end
     Log(id .. ": " .. how)
@@ -182,17 +221,13 @@ function splits.ClearStep(id)
     local run = db.run
     if not run then return end
     run.at[id], run.guess[id] = nil, nil
-    if id == "spawn" and run.route == "no skip" then
-        run.route = "pyramid"
-        UpdateRoute(run)
-    end
     Log(id .. ": cleared by hand")
     Refresh()
 end
 
 function splits.ToggleRoute()
     if not db.run then return end
-    db.run.route = NEXT_ROUTE[db.run.route] or "pyramid"
+    db.run.route = db.run.route == "full" and "skip" or "full"
     Refresh()
 end
 
@@ -206,10 +241,14 @@ end
 -- starts a new run and the run before is held, until the first thing that happens tells which one it is: a boss that
 -- was already dead means a new instance, one that wasn't means you had only stepped out, and the held run continues.
 
+local SAME_KILL = 60 -- a kill is reported by more than one event
 local EMPTY_RESET = 1800 -- the game resets an instance that has been empty this long
 
-local function OnEnter(continue)
+local function OnEnter(continue, isLogin)
     local run = db.run
+    if not continue or isLogin then db.enteredAt = enteredAt end
+    -- After logging out in a finished run you may well come back in a new instance.
+    if isLogin and run and splits.FinishedAt(run) then continue = false end
     local expired = run and enteredAt - (db.leftAt or enteredAt) > EMPTY_RESET
     if continue and not expired then return end -- reload, login or corpse run
     if continue and not run then return end -- the addon was installed in the middle of a run
@@ -233,11 +272,7 @@ function DecideHeld(same)
     if not held then return end
     if same then
         for id, t in pairs(run.at) do held.at[id] = held.at[id] or t end
-        if run.at.cage or run.at.spawn or run.at.pyramid then
-            UpdateRoute(held)
-        else
-            held.route = held.route or run.route
-        end
+        held.route = run.route == "full" and "full" or held.route or run.route
         splits.MergeDrops(held, run)
         db.run = held
         Log("same instance, run continues")
@@ -267,10 +302,18 @@ local function OnEncounter(id, killed)
     if not step then return end
     if killed and db.held then DecideHeld(next(db.held.dead) ~= nil and not db.held.dead[id]) end
     local run = db.run
-    if step.id == "pyramid" then MarkSpawn("encounter " .. id, not killed) end
+    if killed and run.dead[id] and GetServerTime() - run.dead[id] > SAME_KILL then
+        -- Killed twice, so this is a new instance after all: we logged in there in the middle of an unfinished run.
+        Conclude(run)
+        run = NewRun(math.max(db.enteredAt or 0, run.dead[id]))
+        db.run = run
+        Log("boss " .. id .. " again, so this is a new run")
+    end
+    if step.id == "pyramid" then
+        MarkSpawn("encounter " .. id)
+    end
     if not killed or run.dead[id] then return end
     run.dead[id] = GetServerTime()
-    if step.id ~= "pyramid" then bossKill = GetServerTime() end
     for _, other in ipairs(step.encounters) do
         if not run.dead[other] then return end
     end
@@ -345,21 +388,22 @@ local function IsSpawnedBoss(unit, allDead)
     if not Plain(UnitExists(unit)) then return false end
     local npc = NpcID(unit)
     if npc then return SPAWN_NPCS[npc] or false end
+    if Plain(UnitLevel(unit)) == 47 and Plain(UnitClassification(unit)) == "elite" and Plain(UnitPowerType(unit)) == 0
+        and Plain(UnitCanAttack("player", unit)) == true then return true end
     if not allDead or Plain(UnitIsBossMob(unit)) ~= true or Plain(UnitCanAttack("player", unit)) ~= true then return false end
     local class = Plain(UnitClassification(unit))
     return class ~= "rare" and class ~= "rareelite" -- Dustwraith walks around up there
 end
 
 ---------------------------------------------------------------------------------------------- the stair event
--- The bosses spawn when the last Sandfury Cretin (elite) dies, no matter who killed it. "None left" can't be used by itself,
--- because that also happens between waves, so the time is looked up once the bosses are noticed.
--- Everything in view is also kept in db.waves, to find out how the waves are timed.
-
-local LOOK_BACK = 30 -- seconds before noticing the bosses in which the last Cretin can have died
+-- What brings Sezz'ziz and Nekrum isn't settled (2026-12-25). There is no timer: about 40 trolls come, then a second set, and
+-- the bosses once the third or the last Sandfury Cretin of that set is dead. The addon can't tell Cretins from other elites by the
+-- stairs, so it doesn't count them. Everything in view is kept in db.waves, to look into it.
+local FRESH = 15 -- seconds
 local MAX_WAVE_RUNS, MAX_WAVE_LINES = 10, 3000
 
 local plates = {} -- [unit] = { kind, elite, hostile, dead }
-local eliteDeath, lastView
+local lastView
 
 local function Read(f, unit)
     if not f then return "-" end
@@ -405,6 +449,7 @@ local function AddPlate(unit)
         kind = GetKind(unit),
         elite = Read(UnitClassification, unit) == "elite" and Plain(UnitCanAttack("player", unit)) == true,
     }
+    Note("new " .. plates[unit].kind)
 end
 
 local function CheckDead(unit, plate, gone)
@@ -414,8 +459,9 @@ local function CheckDead(unit, plate, gone)
     if dead == "true" or (dead ~= "false" and gone and lastKill and GetServerTime() - lastKill <= 1) then
         plate.dead = true
         if plate.elite then
-            eliteDeath = GetServerTime()
             Note("elite died" .. (dead == "true" and "" or ", probably"))
+        else
+            Note("died " .. plate.kind .. (dead == "true" and "" or ", probably"))
         end
     end
 end
@@ -452,19 +498,12 @@ local function WatchPlates()
     end
 end
 
--- The bosses are there. The split goes to the kill that spawned them.
-function MarkSpawn(how, lookBack)
-    local run, now = db.run, GetServerTime()
+function MarkSpawn(how)
+    local run = db.run
     if run.at.spawn then return end
-    local earliest = math.max(run.at.cage or run.start, now - LOOK_BACK, (bossKill or 0) + 1)
-    local time
-    if lookBack and eliteDeath and eliteDeath >= earliest then
-        time, how = eliteDeath, how .. ", back to the last elite"
-    elseif lookBack and lastKill and lastKill >= earliest then
-        time, how = lastKill, how .. ", back to the last kill"
-    end
-    run.lateSpawn = not time or nil
-    Mark("spawn", how, time)
+    -- Without a kill just before, they may have been there for a while, but out of view.
+    run.lateSpawn = not lastKill or GetServerTime() - lastKill > FRESH or nil
+    Mark("spawn", how)
 end
 
 local function OnSpeech(text)
@@ -473,7 +512,7 @@ end
 
 function splits.ForgetPlates()
     wipe(plates)
-    eliteDeath, lastView = nil, nil
+    lastView = nil
 end
 
 -- Called a few times a second while inside. The spawned bosses are looked for among everything in view.
@@ -487,10 +526,10 @@ function splits.LookForSpawn()
         if step.encounters and not step.pyramid and not run.at[step.id] then allDead = false end
     end
     for i = 1, 40 do
-        if IsSpawnedBoss("nameplate" .. i, allDead) then return MarkSpawn("nameplate", true) end
+        if IsSpawnedBoss("nameplate" .. i, allDead) then return MarkSpawn("nameplate") end
     end
     for _, unit in ipairs({ "target", "party1target", "party2target", "party3target", "party4target" }) do
-        if IsSpawnedBoss(unit, allDead) then return MarkSpawn(unit, true) end
+        if IsSpawnedBoss(unit, allDead) then return MarkSpawn(unit) end
     end
 end
 
@@ -526,6 +565,16 @@ function splits.OnLogin()
             entry.long = nil
         end
     end
+    if db.routes ~= 2 then -- before 0.12.0 full runs were split up by their order: pyramid and no skip
+        db.routes = 2
+        local best = db.best
+        local a, b = best.pyramid, best["no skip"]
+        best.full = a and b and (a.total <= b.total and a or b) or a or b
+        best.pyramid, best["no skip"] = nil, nil
+        local function Convert(run) if run.route == "pyramid" or run.route == "no skip" then run.route = "full" end end
+        for _, run in pairs({ db.run or {}, db.held or {} }) do Convert(run) end
+        for _, entry in ipairs(db.history) do Convert(entry) end
+    end
     if db.guildPost == "ALWAYS" then db.guildPost = "ASK" end -- before 0.11.2; the game only allows it from a click
     for i = #(db.log or {}), 1, -1 do
         if db.log[i]:find("instance Cast", 1, true) then table.remove(db.log, i) end
@@ -540,14 +589,16 @@ function splits.OnLogin()
         if event == "PLAYER_LEAVING_WORLD" then
             ghostLeft = Plain(UnitIsGhost("player")) == true
             if inside then db.leftAt = GetServerTime() end
+            splits.UpdateAutoLoot(false)
         elseif event == "PLAYER_ENTERING_WORLD" then
             local isLogin, isReload = ...
             local zoneName, _, _, _, _, _, _, map = GetInstanceInfo()
             inside = map == MAP
+            splits.UpdateAutoLoot(inside)
             if inside then
                 db.zoneName = Plain(zoneName)
                 enteredAt = GetServerTime()
-                OnEnter(isLogin or isReload or (ghostLeft and db.run ~= nil))
+                OnEnter(isLogin or isReload or (ghostLeft and db.run ~= nil), isLogin)
             end
             Refresh()
         elseif event == "CHAT_MSG_SYSTEM" then
@@ -560,7 +611,7 @@ function splits.OnLogin()
     splits.CreateView()
 end
 
-splits.help = { "/guys splits: show/hide the Zul'Farrak splits  |  route: switch between skip, pyramid and no skip  |  drops: past runs and their loot  |  reset: forget your best times" }
+splits.help = { "/guys splits: show/hide the Zul'Farrak splits  |  route: switch between skip and full  |  drops: past runs and their loot  |  reset: forget your best times" }
 
 function splits.SetEnabled(on)
     splits.db.enabled = on

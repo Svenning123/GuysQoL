@@ -147,9 +147,9 @@ local function OnMoney()
 end
 
 local handlers = {
-    LOOT_READY = ReadWindow,
-    LOOT_OPENED = ReadWindow,
-    LOOT_SLOT_CLEARED = OnSlotCleared,
+    LOOT_READY = function() ReadWindow() splits.OnLootWindow(false) end,
+    LOOT_OPENED = function() ReadWindow() splits.OnLootWindow(true) end,
+    LOOT_SLOT_CLEARED = function(slot) OnSlotCleared(slot) splits.OnLootSlotCleared(slot) end,
     CHAT_MSG_LOOT = OnLootMessage,
     START_LOOT_ROLL = function(rollID)
         AddTo(splits.GetRun(), "rolls", GetLootRollItemLink(rollID), Plain((select(3, GetLootRollItemInfo(rollID)))) or 1)
@@ -165,7 +165,9 @@ function splits.StartDrops()
         if event == "PLAYER_MONEY" then OnMoney()
         elseif event == "MERCHANT_SHOW" then atMerchant = true
         elseif event == "MERCHANT_CLOSED" then atMerchant = false
-        elseif event == "LOOT_CLOSED" then windowClosed = true
+        elseif event == "LOOT_CLOSED" then
+            windowClosed = true
+            splits.OnLootClosed()
         elseif splits.IsInside() and splits.GetRun() then handlers[event](...)
         end
     end)
@@ -188,6 +190,10 @@ function splits.MergeDrops(into, from)
     end
     for _, list in ipairs({ "rolls", "chat" }) do
         for _, record in pairs(from[list] or {}) do AddTo(into, list, record.link, record.n) end
+    end
+    for npc in pairs(from.looted or {}) do
+        into.looted = into.looted or {}
+        into.looted[npc] = true
     end
     if from.coins then into.coins = (into.coins or 0) + from.coins end
 end

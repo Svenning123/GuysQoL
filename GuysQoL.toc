@@ -12,6 +12,7 @@ NovaPanel\Runs.lua
 NovaPanel\Panel.lua
 NovaPanel\Splits.lua
 NovaPanel\SplitsView.lua
+NovaPanel\Looting.lua
 NovaPanel\Drops.lua
 NovaPanel\DropsWindow.lua
 NovaPanel\Share.lua
