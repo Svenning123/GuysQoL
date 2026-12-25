@@ -10,42 +10,35 @@ local bags = ns.NewModule("bags")
 ---------------------------------------------------------------------------------------------------
 -- Slots. Only one buff counts per slot.
 --   exclusive   any buff in the slot blocks the others, whatever it gives; otherwise the highest wins
---   roles       roles that care about the slot (none = everybody); class exceptions in EXTRA_SLOTS
 --   conflict    class buff (CLASS_BUFFS key) that makes this slot useless while it is up
 ---------------------------------------------------------------------------------------------------
 bags.SLOTS = {
     flask   = { label = "Flask", exclusive = true },
-    str     = { label = "Strength", roles = "TANK MELEE" },
-    agi     = { label = "Agility", roles = "TANK MELEE HUNTER" },
+    str     = { label = "Strength" },
+    agi     = { label = "Agility" },
     crit    = { label = "2% crit" },
-    ap      = { label = "Attack power", roles = "TANK MELEE HUNTER" },
-    sp      = { label = "Spell power", roles = "CASTER" },
-    heal    = { label = "Healing", roles = "HEALER" },
-    int     = { label = "Intellect", roles = "CASTER HEALER HUNTER", conflict = "int" },
-    spi     = { label = "Spirit", roles = "CASTER HEALER", conflict = "spirit" },
+    ap      = { label = "Attack power" },
+    sp      = { label = "Spell power" },
+    heal    = { label = "Healing" },
+    int     = { label = "Intellect", conflict = "int" },
+    spi     = { label = "Spirit", conflict = "spirit" },
     sta     = { label = "Stamina", conflict = "fort" }, -- scrolls
     hp      = { label = "Maximum health" }, -- stacks with Power Word: Fortitude (confirmed in game)
-    armor   = { label = "Armor", roles = "TANK MELEE" },
-    mp5     = { label = "Mana regeneration", roles = "CASTER HEALER HUNTER" },
-    hp5     = { label = "Health regeneration", roles = "TANK" },
-    phys    = { label = "Physical damage", roles = "TANK MELEE HUNTER" },
-    arthas  = { label = "Gift of Arthas", roles = "TANK" },
-    shadow  = { label = "Shadow power", roles = "CASTER", classes = "WARLOCK PRIEST" },
-    nature  = { label = "Nature power", roles = "CASTER", classes = "SHAMAN DRUID" },
-    fire    = { label = "Fire power", roles = "CASTER" },
-    frost   = { label = "Frost power", roles = "CASTER", classes = "MAGE SHAMAN" },
+    armor   = { label = "Armor" },
+    mp5     = { label = "Mana regeneration" },
+    hp5     = { label = "Health regeneration" },
+    phys    = { label = "Physical damage" },
+    arthas  = { label = "Gift of Arthas" },
+    shadow  = { label = "Shadow power" },
+    nature  = { label = "Nature power" },
+    fire    = { label = "Fire power" },
+    frost   = { label = "Frost power" },
     wellfed = { label = "Well Fed", exclusive = true },
     chili   = { label = "Dragonbreath Chili", exclusive = true },
     alcohol = { label = "Alcohol", exclusive = true },
     blasted = { label = "Blasted Lands buff", exclusive = true },
     zanza   = { label = "Zanza", exclusive = true },
     weapon  = { label = "Weapon oil/stone", exclusive = true },
-}
-
--- Melee and tank classes that also use spell stats.
-bags.EXTRA_SLOTS = {
-    PALADIN = "sp int mp5 fire",
-    SHAMAN  = "sp int mp5 nature",
 }
 
 -- Class buffs that cancel a slot, by buff name.
@@ -55,11 +48,10 @@ bags.CLASS_BUFFS = {
     ["Power Word: Fortitude"] = "fort", ["Prayer of Fortitude"] = "fort",
 }
 
--- Stat words in food and scroll tooltips -> the slot that says who wants them.
+-- Stat words in scroll tooltips -> the slot.
 bags.STAT_SLOT = {
     ["strength"] = "str", ["agility"] = "agi", ["intellect"] = "int", ["spirit"] = "spi", ["stamina"] = "sta",
-    ["armor"] = "armor", ["attack power"] = "ap", ["spell damage"] = "sp", ["spell power"] = "sp",
-    ["healing"] = "heal",
+    ["armor"] = "armor",
 }
 
 -- Buffs from scrolls are named after the stat.
@@ -68,20 +60,20 @@ bags.SCROLL_BUFFS = {
 }
 
 ---------------------------------------------------------------------------------------------------
--- Consumables. gives = { slot = amount }. roles / classes narrow down who wants this one.
+-- Consumables. gives = { slot = amount }
 ---------------------------------------------------------------------------------------------------
 bags.CONSUMABLES = {
     -- Flasks (2 h, survive death)
-    { item = 13510, spell = 17626, gives = { flask = 1 }, roles = "TANK MELEE HUNTER" }, -- titans
-    { item = 13512, spell = 17628, gives = { flask = 1 }, roles = "CASTER" }, -- supreme
-    { item = 13511, spell = 17627, gives = { flask = 1 }, roles = "HEALER CASTER HUNTER" }, -- wisdom
-    { item = 13513, spell = 17629, gives = { flask = 1 }, roles = "TANK" }, -- chromatic
-    { item = 13506, spell = 17624, gives = { flask = 1 }, roles = "TANK" }, -- petrify
+    { item = 13510, spell = 17626, gives = { flask = 1 } }, -- titans
+    { item = 13512, spell = 17628, gives = { flask = 1 } }, -- supreme
+    { item = 13511, spell = 17627, gives = { flask = 1 } }, -- wisdom
+    { item = 13513, spell = 17629, gives = { flask = 1 } }, -- chromatic
+    { item = 13506, spell = 17624, gives = { flask = 1 } }, -- petrify
     -- Natural flasks: +30 Stamina, the second stat only in Mount Hyjal, Hyjal Summit and the Barrow Deeps
-    { item = 274273, spell = 1293740, gives = { flask = 1 }, roles = "CASTER HUNTER" }, -- natacc
-    { item = 274274, spell = 1293741, gives = { flask = 1 }, roles = "HEALER HUNTER" }, -- natagg
-    { item = 274275, spell = 1293742, gives = { flask = 1 }, roles = "MELEE TANK" }, -- natprec
-    { item = 274276, spell = 1293743, gives = { flask = 1 }, roles = "HEALER CASTER" }, -- natswift
+    { item = 274273, spell = 1293740, gives = { flask = 1 } }, -- natacc
+    { item = 274274, spell = 1293741, gives = { flask = 1 } }, -- natagg
+    { item = 274275, spell = 1293742, gives = { flask = 1 } }, -- natprec
+    { item = 274276, spell = 1293743, gives = { flask = 1 } }, -- natswift
     -- Strength
     { item = 12451, spell = 16323, gives = { str = 30 } }, -- jujupower
     { item = 9206, spell = 11405, gives = { str = 25 } }, -- greaterstr
@@ -134,20 +126,20 @@ bags.CONSUMABLES = {
     -- School damage (separate from general spell power)
     { item = 9264, spell = 11474, gives = { shadow = 40 } }, -- shadowpower
     { item = 250343, spell = 1250972, gives = { nature = 40 } }, -- naturepower
-    { item = 6373, spell = 7844, gives = { fire = 10 }, classes = "MAGE WARLOCK SHAMAN" }, -- firepower
-    { item = 21546, spell = 1310077, gives = { fire = 40 }, classes = "PALADIN PRIEST" }, -- holypower
+    { item = 6373, spell = 7844, gives = { fire = 10 } }, -- firepower
+    { item = 21546, spell = 1310077, gives = { fire = 40 } }, -- holypower
     { item = 17708, spell = 21920, gives = { frost = 15 } }, -- frostpower
     -- Food and drink
     { item = 21023, spell = 25661, gives = { wellfed = 1 } }, -- chimaerok
-    { item = 12217, spell = 15852, gives = { chili = 1 }, roles = "TANK MELEE" }, -- chili
+    { item = 12217, spell = 15852, gives = { chili = 1 } }, -- chili
     { item = 21151, spell = 25804, gives = { alcohol = 15 } }, -- rumsey
-    { item = 18284, spell = 22790, gives = { alcohol = 25 }, roles = "CASTER HEALER" }, -- kreeg
+    { item = 18284, spell = 22790, gives = { alcohol = 25 } }, -- kreeg
     -- Blasted Lands (one at a time, stacks with everything else)
-    { item = 8410, spell = 10667, gives = { blasted = 1 }, roles = "TANK MELEE" }, -- roids
+    { item = 8410, spell = 10667, gives = { blasted = 1 } }, -- roids
     { item = 8411, spell = 10668, gives = { blasted = 1 } }, -- lungjuice
-    { item = 8412, spell = 10669, gives = { blasted = 1 }, roles = "TANK MELEE HUNTER" }, -- scorpok
-    { item = 8423, spell = 10692, gives = { blasted = 1 }, roles = "CASTER HEALER HUNTER" }, -- cortex
-    { item = 8424, spell = 10693, gives = { blasted = 1 }, roles = "CASTER HEALER" }, -- gizzard
+    { item = 8412, spell = 10669, gives = { blasted = 1 } }, -- scorpok
+    { item = 8423, spell = 10692, gives = { blasted = 1 } }, -- cortex
+    { item = 8424, spell = 10693, gives = { blasted = 1 } }, -- gizzard
     -- Zanza (one at a time)
     { item = 20079, spell = 24382, gives = { zanza = 1 } }, -- zanzaspirit
     { item = 20081, spell = 24383, gives = { zanza = 1 } }, -- zanzaswift
@@ -155,18 +147,18 @@ bags.CONSUMABLES = {
 
 -- Weapon oils and stones. on: which weapons take it (see Status.lua).
 bags.WEAPON_ITEMS = {
-    [20749] = { on = "main", roles = "CASTER HEALER" }, -- Brilliant Wizard Oil
-    [20748] = { on = "main", roles = "HEALER CASTER" }, -- Brilliant Mana Oil
-    [20750] = { on = "main", roles = "CASTER HEALER" }, -- Wizard Oil
-    [20747] = { on = "main", roles = "HEALER CASTER" }, -- Lesser Mana Oil
-    [20746] = { on = "main", roles = "CASTER HEALER" }, -- Lesser Wizard Oil
-    [20745] = { on = "main", roles = "HEALER CASTER" }, -- Minor Mana Oil
-    [20744] = { on = "main", roles = "CASTER HEALER" }, -- Minor Wizard Oil
-    [23123] = { on = "main", roles = "CASTER" },        -- Blessed Wizard Oil
-    [3824]  = { on = "main", roles = "TANK MELEE" },    -- Shadow Oil
-    [3829]  = { on = "main", roles = "TANK MELEE" },    -- Frost Oil
-    [18262] = { on = "melee", roles = "TANK MELEE" },   -- Elemental Sharpening Stone
-    [23122] = { on = "melee", roles = "TANK MELEE" },   -- Consecrated Sharpening Stone
-    [12404] = { on = "sharp", roles = "TANK MELEE" },   -- Dense Sharpening Stone
-    [12643] = { on = "blunt", roles = "TANK MELEE" },   -- Dense Weightstone
+    [20749] = { on = "main" }, -- Brilliant Wizard Oil
+    [20748] = { on = "main" }, -- Brilliant Mana Oil
+    [20750] = { on = "main" }, -- Wizard Oil
+    [20747] = { on = "main" }, -- Lesser Mana Oil
+    [20746] = { on = "main" }, -- Lesser Wizard Oil
+    [20745] = { on = "main" }, -- Minor Mana Oil
+    [20744] = { on = "main" }, -- Minor Wizard Oil
+    [23123] = { on = "main" }, -- Blessed Wizard Oil
+    [3824]  = { on = "main" }, -- Shadow Oil
+    [3829]  = { on = "main" }, -- Frost Oil
+    [18262] = { on = "melee" }, -- Elemental Sharpening Stone
+    [23122] = { on = "melee" }, -- Consecrated Sharpening Stone
+    [12404] = { on = "sharp" }, -- Dense Sharpening Stone
+    [12643] = { on = "blunt" }, -- Dense Weightstone
 }

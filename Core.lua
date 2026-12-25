@@ -69,6 +69,57 @@ function ns.NewMover(frame, save, onToggle)
     return mover
 end
 
+-- A scrolling list on an options page. The settings list makes a frame from an XML template with list.mixin when the
+-- page opens, maybe a new one each time, so the list itself is kept and moved into the current one.
+--   refresh        called when the page opens; fills list.content with rows, then calls list.SetSize(rows, height)
+--   list.IsOpen()  whether the page is open
+function ns.NewOptionsList(emptyText, refresh)
+    local list = { mixin = {} }
+    local frame, empty, scroll
+    local host -- the frame on the options page that holds the list, while that page is open
+
+    local function Create()
+        frame = CreateFrame("Frame")
+        empty = frame:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        empty:SetPoint("TOPLEFT", 37, -6)
+        empty:SetPoint("RIGHT", -30, 0)
+        empty:SetJustifyH("LEFT")
+        empty:SetText(emptyText)
+
+        scroll = CreateFrame("ScrollFrame", nil, frame, "ScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 37, 0)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 0)
+        list.content = CreateFrame("Frame", nil, scroll)
+        list.content:SetSize(1, 1)
+        scroll:SetScrollChild(list.content)
+        scroll:SetScript("OnSizeChanged", function(_, width) list.content:SetWidth(width) end)
+    end
+
+    function list.IsOpen() return host ~= nil end
+
+    function list.SetSize(count, rowHeight)
+        list.content:SetSize(scroll:GetWidth(), math.max(count * rowHeight, 1))
+        empty:SetShown(count == 0)
+    end
+
+    function list.mixin:Init()
+        if not frame then Create() end
+        host = self
+        frame:SetParent(self)
+        frame:ClearAllPoints()
+        frame:SetAllPoints(self)
+        frame:Show()
+        refresh()
+    end
+
+    function list.mixin:Release()
+        if host ~= self then return end
+        host = nil
+        frame:Hide()
+    end
+    return list
+end
+
 -- Runs a function so that an error in one module is reported but doesn't stop the others.
 local function Guard(fn, ...)
     if fn then xpcall(fn, geterrorhandler(), ...) end

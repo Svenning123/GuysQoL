@@ -5,7 +5,6 @@ local bags = ns.modules.bags
 
 bags.defaults = {
     enabled = true,
-    role = "AUTO",
     soonMinutes = 5,     -- 0 turns "running out" off
     showGlow = true,     -- the green and orange highlight
     showBlocked = true,
@@ -13,13 +12,13 @@ bags.defaults = {
     showIndicator = true,
     indicatorSize = 36,
     weapons = true,
-    quick = {},          -- itemID -> true: the icon may use it
-    items = {},          -- itemID -> "always" / "never"
+    quickLists = {},     -- character GUID -> item IDs the icon may use, in order
+    quick = {},          -- itemID -> true: the shared stars until 0.12.0, copied to each character's list
+    items = {},          -- itemID -> "never" to leave it out
 }
 
 local COLORS = { missing = { 0.2, 1, 0.3 }, expiring = { 1, 0.75, 0.1 } }
 bags.COLORS = COLORS
-local MAX_LEVEL = 60
 
 local overlays = setmetatable({}, { __mode = "k" }) -- item button -> overlay; nothing is stored on the button
 
@@ -92,22 +91,18 @@ local function GetContext()
     return {
         state = state,
         weapons = db.weapons and bags.ReadWeapons() or {},
-        role = bags.GetRole(),
-        class = select(2, UnitClass("player")),
         level = UnitLevel("player"),
-        leveling = UnitLevel("player") < MAX_LEVEL,
         soon = db.soonMinutes * 60,
     }
 end
 
 function bags.ItemStatus(itemID, ctx)
-    local override = bags.db.items[itemID]
-    if override == "never" then return nil end
+    if bags.db.items[itemID] == "never" then return nil end
     local entry = bags.GetEntry(itemID)
     if not entry then return nil end
     local minLevel = select(5, C_Item.GetItemInfo(itemID))
     if minLevel and minLevel > ctx.level then return nil end
-    return bags.GetStatus(entry, ctx, override == "always")
+    return bags.GetStatus(entry, ctx)
 end
 
 -- Draws one bag button. Without ctx it is cleared.
@@ -148,6 +143,7 @@ local function RefreshAll()
     bags.UpdateList(items, active)
     bags.UpdateIndicator(items)
     bags.RefreshQuickButton()
+    bags.RefreshQuickList()
 end
 
 local function AnyBagShown()
@@ -174,6 +170,7 @@ end
 
 function bags.OnLogin()
     bags.db.fortBlocksHealth = nil -- setting removed in 0.7.3
+    bags.db.role = nil -- setting removed in 0.13.0
     for _, frame in ipairs(BagFrames()) do
         -- Blizzard redraws a bag when it opens or its contents change; buttons are reused for other items then.
         hooksecurefunc(frame, "UpdateItems", function(self)
@@ -187,12 +184,11 @@ function bags.OnLogin()
     events:RegisterUnitEvent("UNIT_AURA", "player")
     events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
     for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ENCOUNTER_START", "ENCOUNTER_END",
-        "ADDON_RESTRICTION_STATE_CHANGED", "ITEM_DATA_LOAD_RESULT", "PLAYER_LEVEL_UP", "PLAYER_ROLES_ASSIGNED",
-        "TRAIT_CONFIG_UPDATED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
+        "ADDON_RESTRICTION_STATE_CHANGED", "ITEM_DATA_LOAD_RESULT", "PLAYER_LEVEL_UP",
+        "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
         events:RegisterEvent(event)
     end
-    events:SetScript("OnEvent", function(_, event)
-        if event == "TRAIT_CONFIG_UPDATED" then bags.ForgetTalents() end
+    events:SetScript("OnEvent", function()
         if AnythingToShow() then bags.Refresh() end
     end)
     -- Nothing fires when a buff merely gets close to running out.
@@ -210,9 +206,8 @@ end
 ---------------------------------------------------------------------------------------------------
 bags.help = {
     "/guys bags: turn the bag indicators on/off",
-    "/guys bags always|never|auto <shift-click an item>: override one item",
+    "/guys bags never|auto <shift-click an item>: leave one item out, or put it back",
     "/guys bags move: unlock the missing buffs icon while it's hidden, again to lock it",
-    "/guys bags role auto|tank|healer|caster|melee|hunter",
     "/guys bags quick <shift-click an item>: add or remove its quick use star",
 }
 
@@ -221,29 +216,20 @@ function bags.OnSlash(cmd, rest)
     if cmd == "" then
         db.enabled = not db.enabled
         ns.Print("bag indicators " .. (db.enabled and "on." or "off."))
-    elseif cmd == "always" or cmd == "never" or cmd == "auto" then
+    elseif cmd == "never" or cmd == "auto" then
         local itemID = tonumber(rest:match("item:(%d+)") or rest)
         if not itemID then ns.Print(bags.help[2]) return end
-        db.items[itemID] = cmd ~= "auto" and cmd or nil
-        if cmd == "always" and not bags.GetEntry(itemID) then
-            ns.Print("I don't know which buff that item gives, so it can't be marked.")
-        else
-            ns.Print((C_Item.GetItemNameByID(itemID) or "item " .. itemID) .. ": " .. cmd)
-        end
+        db.items[itemID] = cmd == "never" and cmd or nil
+        ns.Print((C_Item.GetItemNameByID(itemID) or "item " .. itemID) .. ": " .. cmd)
     elseif cmd == "quick" then
         local itemID = tonumber(rest:match("item:(%d+)") or rest)
-        if not itemID then ns.Print(bags.help[5]) return end
-        bags.SetQuick(itemID, not db.quick[itemID])
-        ns.Print((C_Item.GetItemNameByID(itemID) or "item " .. itemID) .. ": quick use " .. (db.quick[itemID] and "on" or "off"))
+        if not itemID then ns.Print(bags.help[4]) return end
+        bags.SetQuick(itemID, not bags.IsQuick(itemID))
+        ns.Print((C_Item.GetItemNameByID(itemID) or "item " .. itemID) .. ": quick use " .. (bags.IsQuick(itemID) and "on" or "off"))
     elseif cmd == "move" then
         bags.SetMovingIndicator(not bags.IsMovingIndicator())
         ns.Print(bags.IsMovingIndicator() and "drag the potion icon, then Ctrl-click it to lock it."
             or "missing buffs icon locked.")
-    elseif cmd == "role" then
-        local role = rest:upper()
-        if role ~= "AUTO" and not tContains(bags.ROLES, role) then ns.Print(bags.help[4]) return end
-        db.role = role
-        ns.Print("role: " .. rest:lower() .. (role == "AUTO" and " (" .. bags.GetRole():lower() .. ")" or ""))
     else
         for _, line in ipairs(bags.help) do ns.Print(line) end
     end

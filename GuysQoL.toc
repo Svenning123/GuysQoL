@@ -2,7 +2,7 @@
 ## Title: Guys QoL
 ## Notes: Small quality of life tools: Nova instance lockout panel with Zul'Farrak speedrun splits and drop history, bag indicators for missing consumable buffs, and a small loot roll window. /guys
 ## Author: Svenning123
-## Version: 0.12.0
+## Version: 0.13.0
 ## OptionalDeps: NovaInstanceTracker, NovaInstanceTracker_Panel, Auctionator
 ## SavedVariables: GuysQoLDB
 ## IconTexture: Interface\AddOns\GuysQoL\Icon.tga
@@ -17,10 +17,11 @@ NovaPanel\Drops.lua
 NovaPanel\DropsWindow.lua
 NovaPanel\Share.lua
 BagBuffs\Data.lua
-BagBuffs\Role.lua
 BagBuffs\Items.lua
 BagBuffs\Status.lua
 BagBuffs\Quick.lua
+BagBuffs\QuickList.lua
+BagBuffs\QuickList.xml
 BagBuffs\List.lua
 BagBuffs\Indicator.lua
 BagBuffs\Bags.lua

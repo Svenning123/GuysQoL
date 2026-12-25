@@ -18,10 +18,10 @@ local rows = {}
 local order = {}  -- item IDs in the open menu, top to bottom
 local usable = {} -- itemID -> item, as of the last refresh
 local items = {}
-local active = {} -- itemID -> true for carried consumables whose buff you have
+local active = {} -- itemID -> "active" / "blocked" for carried consumables that would do nothing now
 
 -- Every carried consumable that is missing or running out: { id, count, status, reason, name, weapon, slots }, missing first.
--- Second return: itemID -> true for the ones that are active.
+-- Second return: the others, itemID -> "active" or "blocked".
 function bags.CollectUsable(ctx)
     local list, byID, covered = {}, {}, {}
     for bag = 0, Constants.InventoryConstants.NumBagSlots do
@@ -37,8 +37,8 @@ function bags.CollectUsable(ctx)
                         name = C_Item.GetItemNameByID(id) or "item " .. id }
                     byID[id] = item
                     list[#list + 1] = item
-                elseif status == "active" then
-                    covered[id] = true
+                elseif status then
+                    covered[id] = status
                 end
             end
         end
@@ -72,13 +72,13 @@ local function CreateRow(i)
     row.star:SetSize(18, 18)
     row.star:SetPoint("RIGHT", -2, 0)
     row.star:SetScript("OnClick", function()
-        bags.SetQuick(row.itemID, not bags.db.quick[row.itemID])
+        bags.SetQuick(row.itemID, not bags.IsQuick(row.itemID))
         bags.DrawStar(row)
     end)
     row.star:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:AddLine("Quick use", 1, 1, 1)
-        GameTooltip:AddLine("Clicking the consumables icon uses starred items whose buff is missing, and never the others.", nil, nil, nil, true)
+        GameTooltip:AddLine("Clicking the consumables icon uses starred items whose buff is missing, and never the others. Set their order in the options: /guys, Missing buffs.", nil, nil, nil, true)
         GameTooltip:Show()
     end)
     row.star:SetScript("OnLeave", GameTooltip_Hide)
@@ -106,7 +106,7 @@ function bags.DrawCooldown(row)
 end
 
 function bags.DrawStar(row)
-    row.star:SetNormalAtlas(bags.db.quick[row.itemID] and "auctionhouse-icon-favorite" or "auctionhouse-icon-favorite-off")
+    row.star:SetNormalAtlas(bags.IsQuick(row.itemID) and "auctionhouse-icon-favorite" or "auctionhouse-icon-favorite-off")
 end
 
 -- A used item keeps its row, greyed out, until the menu closes. If the rows below moved up instead, a double
@@ -125,7 +125,7 @@ local function DrawRow(row, id)
     else
         row.name:SetText(C_Item.GetItemNameByID(id) or "")
         row.name:SetTextColor(0.5, 0.5, 0.5)
-        row.reason:SetText(active[id] and "active" or "done")
+        row.reason:SetText(active[id] == "blocked" and "doesn't stack" or active[id] or "done")
         row.reason:SetTextColor(0.5, 0.5, 0.5)
     end
     bags.SetUse(row, item)
@@ -142,16 +142,19 @@ local function DrawMenu()
         if not listed[item.id] then order[#order + 1] = item.id end
         listed[item.id] = true
     end
-    -- Active ones go last, greyed out, so they can get or lose their star too.
+    -- The ones that would do nothing now go last, greyed out, so they can get or lose their star too.
     local rest = {}
     for id in pairs(active) do
         if not listed[id] then rest[#rest + 1] = id end
     end
-    table.sort(rest)
+    table.sort(rest, function(a, b)
+        if active[a] ~= active[b] then return active[a] == "active" end
+        return a < b
+    end)
     for _, id in ipairs(rest) do order[#order + 1] = id end
     for i, id in ipairs(order) do DrawRow(rows[i] or CreateRow(i), id) end
     for i = #order + 1, #rows do rows[i]:Hide() end
-    menu.title:SetText(#items > 0 and "Click to use.  Star: quick use" or "Everything you carry is active")
+    menu.title:SetText(#items > 0 and "Click to use.  Star: quick use" or "No buffs missing")
     menu:SetHeight(HEADER + 2 * PADDING + #order * ROW_HEIGHT)
 end
 

@@ -1,5 +1,5 @@
 -- Bag indicators: turns an item ID into what the item gives.
--- Entry: { gives = { slot = amount }, spell, roles, classes, statSlot, on }
+-- Entry: { gives = { slot = amount }, spell, on }
 
 local _, ns = ...
 local bags = ns.modules.bags
@@ -22,10 +22,7 @@ end
 --   "Increases the target's Strength by 17 for 30 min."
 function bags.ParseUseText(text)
     text = text:lower()
-    local stat = text:match("become well fed and gain [%d%.]+%%? ([%a ]-) for ")
-    if stat or text:find("become well fed", 1, true) then
-        return { gives = { wellfed = 1 }, statSlot = bags.STAT_SLOT[stat or ""] }
-    end
+    if text:find("become well fed", 1, true) then return { gives = { wellfed = 1 } } end
     local scrollStat, amount = text:match("increases the target's (%a+) by (%d+) for 30 min")
     local slot = scrollStat and bags.STAT_SLOT[scrollStat]
     if slot then return { gives = { [slot] = tonumber(amount) }, scroll = true } end

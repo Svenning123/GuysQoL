@@ -102,10 +102,6 @@ local function AddBagsPage()
         return BagProxy(page, "enabled", Settings.VarType.Boolean, "Missing consumable buffs")
     end, "Green glow: using it gives you a buff you don't have. Orange glow: your buff is running out. Hidden in combat, when addons can't read buffs.")
 
-    local roles = { { "AUTO", "Automatic" } }
-    for _, role in ipairs(bags.ROLES) do roles[#roles + 1] = { role, role:sub(1, 1) .. role:sub(2):lower() } end
-    Dropdown(page, BagProxy(page, "role", Settings.VarType.String, "Role"), roles,
-        "Only consumables useful for this role are marked. Automatic uses your group role, then your talents.")
     Slider(page, BagProxy(page, "soonMinutes", Settings.VarType.Number, "Running out (minutes)"), 0, 30, 1,
         "Orange glow when less than this is left. 0 turns it off.")
     BagCheckbox(page, "weapons", "Include weapon oils and stones", "Mark oils and stones when a weapon has none.")
@@ -116,7 +112,7 @@ local function AddBagsPage()
     BagCheckbox(page, "showBlocked", "Dim useless consumables",
         "Dim items that do nothing right now because of a class buff, such as Intellect elixirs with Arcane Intellect.")
     BagCheckbox(page, "showList", "Show list icon",
-        "A potion icon left of the bag's search box, or left of the options button in Bagnon. Hover it for the consumables you carry that aren't active, and click one to use it.")
+        "A potion icon left of the bag's search box, or left of the options button in Bagnon. Hover it for all the consumables you carry, and click one to use it.")
 
     Header(layout, "On your screen")
     BagCheckbox(page, "showIndicator", "Show missing buffs icon",
@@ -126,6 +122,9 @@ local function AddBagsPage()
         "Shows the icon so you can drag it, also when nothing is missing. Ctrl-click the icon to lock it again.")
     Slider(page, Proxy(page, "BAGS_ICON_SIZE", Settings.VarType.Number, "Missing buffs icon size", bags.defaults.indicatorSize,
         function() return bags.db.indicatorSize end, bags.SetIndicatorSize), 16, 80, 2)
+
+    Header(layout, "Quick use order for " .. UnitName("player") .. " (top first)")
+    bags.AddQuickList(layout)
 end
 
 local function AddLootPage()

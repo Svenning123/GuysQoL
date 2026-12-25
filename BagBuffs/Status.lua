@@ -3,10 +3,6 @@
 local _, ns = ...
 local bags = ns.modules.bags
 
-local function Has(list, word)
-    return not list or (" " .. list .. " "):find(" " .. word .. " ", 1, true) ~= nil
-end
-
 ---------------------------------------------------------------------------------------------------
 -- Current buffs. Returns nil while they can't be read (combat), otherwise
 --   { slots = { slot = { value, left, name, spell } }, class = { int = "Arcane Intellect" } }
@@ -108,45 +104,29 @@ end
 --   "expiring"  you have it, but it runs out soon
 --   "blocked"   a class buff makes it useless right now
 --   "active"    already covered by this or a better buff
---   nil         not something for you
+--   nil         an oil or stone that fits none of your weapons
 -- Second return is the reason, shown in the tooltip; third the weapon slot an oil or stone should go on;
 -- fourth, for "missing", the list of slots it would fill.
--- ctx = { state, weapons, role, class, leveling, soon }
+-- ctx = { state, weapons, soon }
 ---------------------------------------------------------------------------------------------------
-local function WantsSlot(slot, ctx)
-    local def = bags.SLOTS[slot]
-    if ctx.role ~= "CASTER" and ctx.role ~= "HEALER" and bags.EXTRA_SLOTS[ctx.class]
-        and Has(bags.EXTRA_SLOTS[ctx.class], slot) then
-        return true
-    end
-    return Has(def.roles, ctx.role) and Has(def.classes, ctx.class)
-end
-
-function bags.GetStatus(entry, ctx, always)
-    if not always then
-        if not Has(entry.roles, ctx.role) or not Has(entry.classes, ctx.class) then return nil end
-        -- Any food is worth eating while leveling (+5% experience).
-        if entry.statSlot and not ctx.leveling and not WantsSlot(entry.statSlot, ctx) then return nil end
-    end
+function bags.GetStatus(entry, ctx)
     if entry.on then return WeaponStatus(entry, ctx.weapons, ctx.soon) end
 
     local missing, expiring, active, blocked
     local slots = {}
     for slot, value in pairs(entry.gives) do
-        if always or WantsSlot(slot, ctx) then
-            local def = bags.SLOTS[slot]
-            local classBuff = def.conflict and ctx.state.class[def.conflict]
-            local have = ctx.state.slots[slot]
-            if classBuff then
-                blocked = def.label .. " doesn't stack with " .. classBuff
-            elseif not have or (not def.exclusive and have.value < value) then
-                missing = (missing and missing .. ", " or "") .. def.label
-                slots[#slots + 1] = slot
-            elseif have.left < ctx.soon and (def.exclusive or have.value == value) then
-                expiring = have.name .. " is running out"
-            else
-                active = "Covered by " .. have.name
-            end
+        local def = bags.SLOTS[slot]
+        local classBuff = def.conflict and ctx.state.class[def.conflict]
+        local have = ctx.state.slots[slot]
+        if classBuff then
+            blocked = def.label .. " doesn't stack with " .. classBuff
+        elseif not have or (not def.exclusive and have.value < value) then
+            missing = (missing and missing .. ", " or "") .. def.label
+            slots[#slots + 1] = slot
+        elseif have.left < ctx.soon and (def.exclusive or have.value == value) then
+            expiring = have.name .. " is running out"
+        else
+            active = "Covered by " .. have.name
         end
     end
     if missing then return "missing", "Not active: " .. missing, nil, slots end
