@@ -12,7 +12,7 @@
 local _, ns = ...
 local splits = ns.NewModule("splits")
 
-splits.defaults = { enabled = true, announce = true, best = {}, history = {} }
+splits.defaults = { enabled = true, guildPost = "ASK", best = {}, history = {} }
 
 local MAP = 209
 local UKORZ, NEKRUM, SEZZIZ = 600, 598, 599 -- encounter IDs

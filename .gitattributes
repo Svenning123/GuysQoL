@@ -1,0 +1,4 @@
+# Not part of the addon, so left out of the release zips.
+.github export-ignore
+.gitattributes export-ignore
+README.md export-ignore

@@ -1,0 +1,20 @@
+# Guys QoL
+
+Small quality of life tools for World of Warcraft Forever.
+
+## [Download the newest version](https://github.com/Svenning123/GuysQoL/releases/latest/download/GuysQoL.zip)
+
+1. Close WoW.
+2. Extract the zip into `World of Warcraft\_forever_\Interface\AddOns`, so that you get `AddOns\GuysQoL\GuysQoL.toc`.
+3. Start WoW and type `/gqol` for the options.
+
+**With WowUp:** choose Get Addons, then Install from URL, and paste `https://github.com/Svenning123/GuysQoL`. WowUp then finds updates too.
+
+## What it does
+
+- **Instance panel:** your instance count and lockout timeline. Needs the Nova Instance Tracker addon.
+- **Zul'Farrak splits:** a speedrun timer with best times, past runs and their loot. Sits under the instance panel, so it needs Nova Instance Tracker too.
+- **Missing buffs:** marks the consumables in your bags that give a buff you don't have.
+- **Loot rolls:** a small loot roll window, with automatic rolls per item.
+
+Each tool can be turned off in the options.

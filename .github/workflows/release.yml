@@ -1,0 +1,27 @@
+# Pushing a tag such as v0.11.0 publishes that version as a release, with two copies of the same zip:
+#   GuysQoL-<version>-forever.zip  for WowUp, which reads the game and the version from the name
+#   GuysQoL.zip                    for the download link that always gives the newest version
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! tr -d '\r' < GuysQoL.toc | grep -qxF "## Version: $version"; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but GuysQoL.toc has another version."
+            exit 1
+          fi
+          git archive --format=zip --prefix=GuysQoL/ -o "GuysQoL-$version-forever.zip" HEAD
+          cp "GuysQoL-$version-forever.zip" GuysQoL.zip
+          gh release create "$GITHUB_REF_NAME" "GuysQoL-$version-forever.zip" GuysQoL.zip \
+            --verify-tag --title "Guys QoL $version" --generate-notes

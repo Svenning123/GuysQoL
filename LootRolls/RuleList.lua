@@ -1,11 +1,12 @@
--- Options page with the automatic rolls of the character being played.
+-- The automatic rolls of the character being played, as a list on the loot rolls page of the options.
 
 local _, ns = ...
 local loot = ns.modules.loot
 
 local ROW_HEIGHT = 32
 
-local page, content
+local list, content
+local host -- the frame on the options page that holds the list, while that page is open
 local rows = {}
 
 local function CreateRow(i)
@@ -48,7 +49,7 @@ local function CreateRow(i)
 end
 
 function loot.RefreshRuleList()
-    if not page or not page:IsVisible() then return end
+    if not host then return end
     local rules, keys = loot.GetRules(), {}
     for key in pairs(rules) do keys[#keys + 1] = key end
     table.sort(keys, function(a, b)
@@ -65,28 +66,47 @@ function loot.RefreshRuleList()
         row:Show()
     end
     for i = #keys + 1, #rows do rows[i]:Hide() end
-    content:SetSize(page.scroll:GetWidth(), math.max(#keys * ROW_HEIGHT, 1))
-    page.title:SetText("Automatic rolls for " .. UnitName("player"))
-    page.empty:SetShown(#keys == 0)
+    content:SetSize(list.scroll:GetWidth(), math.max(#keys * ROW_HEIGHT, 1))
+    list.empty:SetShown(#keys == 0)
 end
 
-function loot.RegisterRuleList(parentCategory)
-    page = CreateFrame("Frame")
-    page:Hide()
-    page.title = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
-    page.title:SetPoint("TOPLEFT", 10, -16)
-    page.empty = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    page.empty:SetPoint("TOPLEFT", 12, -56)
-    page.empty:SetText("None yet. Right-click need, greed or pass on an item in the loot roll window to add one.")
+local function CreateList()
+    list = CreateFrame("Frame")
+    list.empty = list:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    list.empty:SetPoint("TOPLEFT", 37, -6)
+    list.empty:SetPoint("RIGHT", -30, 0)
+    list.empty:SetJustifyH("LEFT")
+    list.empty:SetText("None yet. Right-click need, greed or pass on an item in the loot roll window to add one.")
 
-    page.scroll = CreateFrame("ScrollFrame", nil, page, "ScrollFrameTemplate")
-    page.scroll:SetPoint("TOPLEFT", 12, -50)
-    page.scroll:SetPoint("BOTTOMRIGHT", -30, 10)
-    content = CreateFrame("Frame", nil, page.scroll)
+    list.scroll = CreateFrame("ScrollFrame", nil, list, "ScrollFrameTemplate")
+    list.scroll:SetPoint("TOPLEFT", 37, 0)
+    list.scroll:SetPoint("BOTTOMRIGHT", -30, 0)
+    content = CreateFrame("Frame", nil, list.scroll)
     content:SetSize(1, 1)
-    page.scroll:SetScrollChild(content)
+    list.scroll:SetScrollChild(content)
+    list.scroll:SetScript("OnSizeChanged", function(_, width) content:SetWidth(width) end)
+end
 
-    page:SetScript("OnShow", loot.RefreshRuleList)
-    page.scroll:SetScript("OnSizeChanged", function(_, width) content:SetWidth(width) end)
-    loot.category = Settings.RegisterCanvasLayoutSubcategory(parentCategory, page, "Automatic loot rolls")
+-- The settings list calls these on the frame it makes from RuleList.xml, when the page opens and closes.
+-- It may make a new frame each time, so the list itself is kept and moved into the current one.
+GuysQoLRuleListMixin = {}
+
+function GuysQoLRuleListMixin:Init()
+    if not list then CreateList() end
+    host = self
+    list:SetParent(self)
+    list:ClearAllPoints()
+    list:SetAllPoints(self)
+    list:Show()
+    loot.RefreshRuleList()
+end
+
+function GuysQoLRuleListMixin:Release()
+    if host ~= self then return end
+    host = nil
+    list:Hide()
+end
+
+function loot.AddRuleList(layout)
+    layout:AddInitializer(Settings.CreateElementInitializer("GuysQoLRuleListTemplate", {}))
 end

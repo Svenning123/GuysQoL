@@ -1,0 +1,8 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- The place for the list of automatic rolls on the options page. A plain frame on purpose: with Blizzard's row
+	     templates or mixins in it, the settings list would run other pages (such as Keybindings) as this addon.
+	     The settings list takes the height from here. -->
+	<Frame name="GuysQoLRuleListTemplate" mixin="GuysQoLRuleListMixin" virtual="true">
+		<Size x="280" y="320"/>
+	</Frame>
+</Ui>
