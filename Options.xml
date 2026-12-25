@@ -1,0 +1,29 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<!-- A greyed out switch for a tool that can't work, with the reason beside it. Laid out like the game's own rows, but
+	     without their templates or mixins, for the same reason as in LootRolls\RuleList.xml. -->
+	<Frame name="GuysQoLUnavailableTemplate" mixin="GuysQoLUnavailableMixin" virtual="true">
+		<Size x="280" y="30"/>
+		<Layers>
+			<Layer level="ARTWORK">
+				<Texture parentKey="Box" atlas="checkbox-minimal" desaturated="true" alpha="0.5">
+					<Size x="30" y="29"/>
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="CENTER" x="-80"/>
+					</Anchors>
+				</Texture>
+				<FontString parentKey="Name" inherits="GameFontDisable" justifyH="LEFT" wordwrap="false">
+					<Anchors>
+						<Anchor point="LEFT" x="37"/>
+						<Anchor point="RIGHT" relativePoint="CENTER" x="-85"/>
+					</Anchors>
+				</FontString>
+				<FontString parentKey="Reason" inherits="GameFontHighlightSmall" justifyH="LEFT" maxLines="2">
+					<Anchors>
+						<Anchor point="LEFT" relativePoint="CENTER" x="-42"/>
+						<Anchor point="RIGHT" x="-20"/>
+					</Anchors>
+				</FontString>
+			</Layer>
+		</Layers>
+	</Frame>
+</Ui>

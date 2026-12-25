@@ -68,7 +68,7 @@ local function Answer(yes)
     prompt:Hide()
     if prompt.remember:GetChecked() then
         splits.db.guildPost = yes and "ALWAYS" or "NEVER"
-        ns.Print("new best times are " .. (yes and "always" or "never") .. " posted to guild chat from now on. Change it with /gqol.")
+        ns.Print("new best times are " .. (yes and "always" or "never") .. " posted to guild chat from now on. Change it with /guys.")
     end
     if yes then Send({ message }) end
 end

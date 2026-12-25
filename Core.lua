@@ -4,8 +4,8 @@
 -- A module may define:
 --   defaults    settings filled in when missing
 --   OnLogin()   called once at PLAYER_LOGIN, when module.db is ready
---   OnSlash(cmd, rest)  handles "/gqol <key> <cmd> <rest>"
---   help        lines printed by "/gqol help"
+--   OnSlash(cmd, rest)  handles "/guys <key> <cmd> <rest>"
+--   help        lines printed by "/guys help"
 
 local ADDON, ns = ...
 
@@ -95,8 +95,9 @@ events:SetScript("OnEvent", function(self, event, name)
     end
 end)
 
-SLASH_GUYSQOL1 = "/gqol"
-SLASH_GUYSQOL2 = "/tqol" -- the old name of the addon
+SLASH_GUYSQOL1 = "/guys"
+SLASH_GUYSQOL2 = "/gqol" -- the command until 0.11.1
+SLASH_GUYSQOL3 = "/tqol" -- the old name of the addon
 SlashCmdList.GUYSQOL = function(input)
     local key, cmd, rest = input:match("^%s*(%S*)%s*(%S*)%s*(.-)%s*$")
     local m = ns.modules[key:lower()]
@@ -105,7 +106,7 @@ SlashCmdList.GUYSQOL = function(input)
     elseif key == "" and ns.OpenOptions() then
         return
     else
-        ns.Print("/gqol opens the options.")
+        ns.Print("/guys opens the options.")
         for _, mod in ipairs(order) do
             for _, line in ipairs(mod.help) do print("  " .. line) end
         end

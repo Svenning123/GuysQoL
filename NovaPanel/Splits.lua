@@ -559,7 +559,7 @@ function splits.OnLogin()
     splits.CreateView()
 end
 
-splits.help = { "/gqol splits: show/hide the Zul'Farrak splits  |  route: switch between skip, pyramid and no skip  |  drops: past runs and their loot  |  reset: forget your best times" }
+splits.help = { "/guys splits: show/hide the Zul'Farrak splits  |  route: switch between skip, pyramid and no skip  |  drops: past runs and their loot  |  reset: forget your best times" }
 
 function splits.SetEnabled(on)
     splits.db.enabled = on
@@ -567,7 +567,9 @@ function splits.SetEnabled(on)
 end
 
 function splits.OnSlash(cmd)
-    if cmd == "" then
+    if not _G.NIT and (cmd == "" or cmd == "route") then
+        ns.Print("the Zul'Farrak splits need the Nova Instance Tracker addon.")
+    elseif cmd == "" then
         splits.SetEnabled(not splits.db.enabled)
         ns.Print("Zul'Farrak splits " .. (splits.db.enabled and "on." or "off."))
     elseif cmd == "route" then

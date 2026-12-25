@@ -201,11 +201,11 @@ end
 -- Slash commands
 ---------------------------------------------------------------------------------------------------
 bags.help = {
-    "/gqol bags: turn the bag indicators on/off",
-    "/gqol bags always|never|auto <shift-click an item>: override one item",
-    "/gqol bags move: unlock the missing buffs icon while it's hidden, again to lock it",
-    "/gqol bags role auto|tank|healer|caster|melee|hunter",
-    "/gqol bags quick <shift-click an item>: add or remove its quick use star",
+    "/guys bags: turn the bag indicators on/off",
+    "/guys bags always|never|auto <shift-click an item>: override one item",
+    "/guys bags move: unlock the missing buffs icon while it's hidden, again to lock it",
+    "/guys bags role auto|tank|healer|caster|melee|hunter",
+    "/guys bags quick <shift-click an item>: add or remove its quick use star",
 }
 
 function bags.OnSlash(cmd, rest)

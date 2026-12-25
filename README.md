@@ -6,7 +6,7 @@ Small quality of life tools for World of Warcraft Forever.
 
 1. Close WoW.
 2. Extract the zip into `World of Warcraft\_forever_\Interface\AddOns`, so that you get `AddOns\GuysQoL\GuysQoL.toc`.
-3. Start WoW and type `/gqol` for the options.
+3. Start WoW and type `/guys` for the options.
 
 **With WowUp:** choose Get Addons, then Install from URL, and paste `https://github.com/Svenning123/GuysQoL`. WowUp then finds updates too.
 

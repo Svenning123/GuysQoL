@@ -1,9 +1,9 @@
--- The options (Options > AddOns > Guys QoL, or /gqol): an overview with an on/off switch per tool, and a page for each tool.
+-- The options (Options > AddOns > Guys QoL, or /guys): an overview with an on/off switch per tool, and a page for each tool.
 
 local _, ns = ...
 local nova, splits, bags, loot = ns.modules.nova, ns.modules.splits, ns.modules.bags, ns.modules.loot
 
-local main
+local main, mainLayout
 
 -- The helpers take the page (category) that a setting belongs to.
 local function Proxy(page, key, varType, label, default, get, set)
@@ -37,6 +37,31 @@ end
 
 local function Header(layout, text) layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text)) end
 
+-- Fills the row from Options.xml.
+GuysQoLUnavailableMixin = {}
+
+function GuysQoLUnavailableMixin:Init(initializer)
+    self.Name:SetText(initializer.data.name)
+    self.Reason:SetText(initializer.data.reason)
+end
+
+-- Why the tools that build on Nova Instance Tracker can't work, or nil when they can.
+local function NovaProblem()
+    if _G.NIT then return nil end
+    if C_AddOns.DoesAddOnExist("NovaInstanceTracker") then
+        return "Needs the Nova Instance Tracker addon, which is turned off in your addon list."
+    end
+    return "Needs the Nova Instance Tracker addon, which isn't installed."
+end
+
+-- A page for a tool that can't work: a greyed out switch with the reason, there and on the overview.
+local function AddUnavailablePage(name, reason)
+    local _, layout = Settings.RegisterVerticalLayoutSubcategory(main, name)
+    for _, place in ipairs({ mainLayout, layout }) do
+        place:AddInitializer(Settings.CreateElementInitializer("GuysQoLUnavailableTemplate", { name = name, reason = reason }))
+    end
+end
+
 -- Adds a tool's page. Its on/off switch is at the top, and on the overview as well.
 local function NewPage(name, setting, tooltip)
     local page, layout = Settings.RegisterVerticalLayoutSubcategory(main, name)
@@ -47,12 +72,16 @@ local function NewPage(name, setting, tooltip)
 end
 
 local function AddNovaPage()
+    local problem = NovaProblem()
+    if problem then return AddUnavailablePage("Instance panel", problem) end
     NewPage("Instance panel", function(page)
         return Proxy(page, "NOVA_SHOWN", Settings.VarType.Boolean, "Instance panel", true, nova.IsShown, nova.SetShown)
-    end, "Instance count and lockout timeline, shown while at least one instance counts towards the limit. Ctrl-click it to unlock and drag it, and again to lock it. Needs the Nova Instance Tracker addon.")
+    end, "Instance count and lockout timeline, shown while at least one instance counts towards the limit. Ctrl-click it to unlock and drag it, and again to lock it.")
 end
 
 local function AddSplitsPage()
+    local problem = NovaProblem()
+    if problem then return AddUnavailablePage("Zul'Farrak splits", problem) end
     local page, layout = NewPage("Zul'Farrak splits", function(page)
         return Proxy(page, "SPLITS_ENABLED", Settings.VarType.Boolean, "Zul'Farrak splits", true,
             function() return splits.db.enabled end, splits.SetEnabled)
@@ -109,9 +138,8 @@ local function AddLootPage()
 end
 
 function ns.RegisterOptions()
-    local layout
-    main, layout = Settings.RegisterVerticalLayoutCategory("Guys QoL")
-    Header(layout, "Turn tools on or off")
+    main, mainLayout = Settings.RegisterVerticalLayoutCategory("Guys QoL")
+    Header(mainLayout, "Turn tools on or off")
     AddNovaPage()
     AddSplitsPage()
     AddBagsPage()

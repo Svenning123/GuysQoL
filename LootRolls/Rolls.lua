@@ -285,9 +285,9 @@ function loot.OnLogin()
 end
 
 loot.help = {
-    "/gqol loot: turn the loot roll window on/off",
-    "/gqol loot test: show or clear test items  |  reset its place and size",
-    "/gqol loot list: this character's automatic rolls",
+    "/guys loot: turn the loot roll window on/off",
+    "/guys loot test: show or clear test items  |  reset its place and size",
+    "/guys loot list: this character's automatic rolls",
 }
 
 function loot.OnSlash(cmd)

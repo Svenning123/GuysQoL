@@ -196,7 +196,7 @@ function nova.OnLogin()
     events:SetScript("OnEvent", PlacePanel)
 end
 
-nova.help = { "/gqol nova (or /nitp): show/hide the instance panel  |  scale 1.2  |  reset" }
+nova.help = { "/guys nova (or /nitp): show/hide the instance panel  |  scale 1.2  |  reset" }
 
 function nova.OnSlash(cmd, rest)
     local db = nova.db
