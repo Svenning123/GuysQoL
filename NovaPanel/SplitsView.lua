@@ -109,12 +109,13 @@ function splits.UpdateView()
     if finished then frame.total:SetTextColor(0.35, 1, 0.45) else frame.total:SetTextColor(1, 1, 1) end
 
     local steps, nextID = splits.GetSteps(run)
+    local targets = splits.GetTargets(run)
     for i, step in ipairs(steps) do
         local row = GetRow(i)
         row.step = step
         row:EnableMouse(step.manual or false)
         row.name:SetText(GetRowText(step, run))
-        local at, bestAt = run.at[step.id], best and best.at[step.id]
+        local at, bestAt = run.at[step.id], targets[step.id]
         local isCurrent = not finished and step.id == nextID
         row.current:SetShown(isCurrent)
         if at then
@@ -178,8 +179,10 @@ function splits.CreateView()
     header:SetScript("OnClick", function(_, button)
         if button == "RightButton" then splits.ToggleDrops() else splits.ToggleRoute() end
     end)
-    AddTooltip(header, { "Left-click: switch between skip and full.", "Right-click: past runs and their loot.", "It switches by itself: full once the Executioner is dead, and skip when Ukorz, Velratha or Gahz'rilla dies first.",
-        "The last bosses can be killed in any order.",
+    AddTooltip(header, { "Left-click: switch between skip and full.", "Right-click: past runs and their loot.", "A run starts as the same kind as your previous one. It becomes full once the Executioner is dead,",
+        "and skip when you leave with everything dead but Nekrum, Sezz'ziz and Bly.",
+        "The last bosses can be killed in any order. Splits are compared with when your best run had killed the same bosses.",
+        "If it did them in another order, there is nothing to compare until the orders meet again.",
         "An eye by a boss: not looted yet. A checkmark: you took its coins." })
     frame.route = Text(header, 12, "LEFT")
     frame.route:SetPoint("LEFT", PAD, 0)

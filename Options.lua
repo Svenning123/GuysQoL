@@ -79,13 +79,23 @@ local function AddNovaPage()
     end, "Instance count and lockout timeline, shown while at least one instance counts towards the limit. Ctrl-click it to unlock and drag it, and again to lock it.")
 end
 
+StaticPopupDialogs.GUYSQOL_RESET_BEST = {
+    text = "Forget your best Zul'Farrak times, for both skip and full runs?|n|nYour past runs and their loot are kept.",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function() splits.ResetBest() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
 local function AddSplitsPage()
     local problem = NovaProblem()
     if problem then return AddUnavailablePage("Zul'Farrak splits", problem) end
     local page, layout = NewPage("Zul'Farrak splits", function(page)
         return Proxy(page, "SPLITS_ENABLED", Settings.VarType.Boolean, "Zul'Farrak splits", true,
             function() return splits.db.enabled end, splits.SetEnabled)
-    end, "A speedrun timer under the panel while you're in Zul'Farrak, compared to your best run. It becomes a full run once the Executioner is dead, and a skip run when Ukorz, Velratha or Gahz'rilla dies first. The last bosses can be killed in any order. Click its title to switch by hand. The cage, the boss spawn, Sezz'ziz + Nekrum and Bly can be clicked if they were missed.")
+    end, "A speedrun timer under the panel while you're in Zul'Farrak, compared to your best run. A run starts as the same kind (skip or full) as your previous one. It becomes full once the Executioner is dead, and skip when you leave with everything dead but Nekrum, Sezz'ziz and Bly. The last bosses can be killed in any order. Click its title to switch by hand. The cage, the boss spawn, Sezz'ziz + Nekrum and Bly can be clicked if they were missed.")
     Settings.CreateCheckbox(page, Proxy(page, "SPLITS_AUTO_LOOT", Settings.VarType.Boolean, "Auto loot, only coins from bosses", splits.defaults.autoLoot,
         function() return splits.db.autoLoot end, splits.SetAutoLoot),
         "Only in Zul'Farrak: loots everything from normal mobs and chests, but only the coins from bosses, and closes their window. Works whether or not the game's own auto loot is on. Hold your auto loot key to take everything from a boss.")
@@ -95,6 +105,8 @@ local function AddSplitsPage()
         "Asks to post one line to guild chat when you beat your best Zul'Farrak time for that kind of run. The game doesn't let addons post without a click.")
     layout:AddInitializer(CreateSettingsButtonInitializer("Past runs", "Show", splits.ToggleDrops,
         "Your past runs with their time, coins and loot. Also opens by right-clicking the instance panel or the title of the splits.", true))
+    layout:AddInitializer(CreateSettingsButtonInitializer("Best times", "Reset", function() StaticPopup_Show("GUYSQOL_RESET_BEST") end,
+        "Forgets your best times for both skip and full runs, after asking. Your past runs and their loot are kept.", true))
 end
 
 local function AddBagsPage()

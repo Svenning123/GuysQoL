@@ -23,7 +23,9 @@ local function NewBest(route, total) return Title(route) .. ": " .. splits.Forma
 -- The message for a run as kept in the history. With every split it is about 210 characters; the game allows 255.
 function splits.GetShareText(entry, withSplits)
     local text
-    if entry.total then
+    if entry.total and not splits.Counts(entry) then
+        text = Title(entry.route) .. ": " .. splits.FormatTime(entry.total)
+    elseif entry.total then
         local best = GetBestTotal(entry.route)
         if not best or entry.total <= best then text = NewBest(entry.route, entry.total)
         else text = Title(entry.route) .. ": " .. splits.FormatTime(entry.total) .. " (PB " .. splits.FormatTime(best) .. ")" end

@@ -13,7 +13,7 @@ Small quality of life tools for World of Warcraft Forever.
 ## What it does
 
 - **Instance panel:** your instance count and lockout timeline. Needs the Nova Instance Tracker addon.
-- **Zul'Farrak splits:** a speedrun timer with best times, past runs and their loot, and optional auto loot that takes only the coins from bosses. Sits under the instance panel, so it needs Nova Instance Tracker too.
+- **Zul'Farrak splits:** a speedrun timer with best times (compared by the order you kill the bosses in), past runs and their loot, and optional auto loot that takes only the coins from bosses. Sits under the instance panel, so it needs Nova Instance Tracker too.
 - **Missing buffs:** marks the consumables in your bags that give a buff you don't have. Works in the game's own bags and in Bagnon.
 - **Loot rolls:** a small loot roll window, with automatic rolls per item.
 

@@ -73,28 +73,33 @@ end
 
 ---------------------------------------------------------------------------------------------------- runs
 -- A run is { start, route, at = { [step id] = server time }, dead = { [encounter] = time }, guess = { [step id] = true } }.
--- route is "skip" (without the stair event and Bly) or "full". It is nil until one of the last three parts was started.
+-- route is "skip" (without the stair event and Bly) or "full". A new run starts with the route of the one before it.
+-- For the very first run it is nil until one of the last three parts was started.
 -- looted = { [npc ID] = true } for the bosses, see Looting.lua.
 -- db.run is the current one. db.held is the one before it, as long as
 -- we could still be in its instance.
 
-local function NewRun(start)
+local function NewRun(start, route)
     lastKill, blyFight = nil, nil
     splits.ForgetPlates()
-    return { start = start, at = {}, dead = {}, guess = {} }
+    return { start = start, route = route, at = {}, dead = {}, guess = {} }
 end
 
 function splits.GetRun() return db.run end
 function splits.IsInside() return inside end
 
--- The best run to compare with. Before the route is known: the faster of both for every step, without a total.
-function splits.GetBest(run)
-    if run.route then return db.best[run.route] end
-    local fastest = { at = {} }
-    for _, best in pairs(db.best) do
-        for id, t in pairs(best.at) do fastest.at[id] = math.min(t, fastest.at[id] or t) end
-    end
-    return fastest
+-- The best run of this kind, or nil. Counts in any order of the bosses.
+function splits.GetBest(run) return run.route and db.best[run.route] end
+
+-- Whether a run (as kept in the history) was finished after the best times were last forgotten.
+function splits.Counts(entry) return entry.total ~= nil and entry.start + entry.total > (db.bestFrom or 0) end
+
+-- Forgets the best times. The history stays, but its runs no longer count.
+function splits.ResetBest()
+    wipe(db.best)
+    db.bestFrom = GetServerTime()
+    ns.Print("best Zul'Farrak times forgotten.")
+    if splits.UpdateView then splits.UpdateView() end
 end
 
 local function IsPartOf(step, run) return run.route == "full" or not step.pyramid end
@@ -149,6 +154,57 @@ function splits.GetSteps(run)
     return out, left[1] and left[1].id or missed.pyramid and "pyramid" or nil
 end
 
+-- When a run with these times had done exactly these steps, and step as the last of them; nil if it did them in another order.
+local function TimeOf(step, done, at)
+    local own = at[step.id]
+    if step.optional and not own then return nil end
+    local reached = 0
+    for id in pairs(done) do
+        if not at[id] then return nil end
+        reached = math.max(reached, at[id])
+    end
+    if step.optional then
+        if reached > own then return nil end
+        reached = own
+    end
+    for _, other in ipairs(STEPS) do
+        local t = at[other.id]
+        if t and t < reached and not other.optional and not done[other.id] then return nil end
+    end
+    return reached
+end
+
+-- The times to compare every step with: { [step id] = seconds }. Killing a boss earlier than in your best run says nothing about
+-- how fast you are, so a step is compared with the moment the same bosses were dead in your best run. If they never were, because it
+-- did them in another order, the step has no time. The last one always has: the total.
+function splits.GetTargets(run)
+    local bests, targets = {}, {}
+    if run.route then
+        bests[1] = db.best[run.route]
+    else
+        for _, best in pairs(db.best) do bests[#bests + 1] = best end
+    end
+    local ahead = {} -- the steps that are left, up to the one we're at
+    for _, step in ipairs(splits.GetSteps(run)) do
+        local own, done = run.at[step.id], {}
+        for _, other in ipairs(STEPS) do
+            local t = run.at[other.id]
+            if t and not other.optional and (not own or t <= own) then done[other.id] = true end
+        end
+        if not own then
+            if not step.optional then ahead[step.id] = true end
+            for id in pairs(ahead) do done[id] = true end
+        end
+        local target
+        for _, best in ipairs(bests) do
+            local t = TimeOf(step, done, best.at)
+            if t and (not target or t < target) then target = t end
+        end
+        targets[step.id] = target
+    end
+    return targets
+end
+
 -- When the run was finished, or nil while steps are missing.
 function splits.FinishedAt(run)
     local last = 0
@@ -162,15 +218,29 @@ function splits.FinishedAt(run)
     return last
 end
 
+-- A run that started as full, but where everything else was done and nothing at the stairs, was a skip run. Returns whether it was.
+local function BecomeSkip(run)
+    if run.route ~= "full" then return false end
+    for _, step in ipairs(STEPS) do
+        if step.pyramid and run.at[step.id] then return false end
+    end
+    run.route = "skip"
+    if splits.FinishedAt(run) then return true end
+    run.route = "full"
+    return false
+end
+
 -- Puts a run in the history, and stores it if it is the best one. Only done once the next run has started, because a skip run
 -- turns into a full run when the cage is opened after Gahz'rilla.
 local function Conclude(run)
     if not run then return end
+    BecomeSkip(run)
     splits.Archive(run)
     local finished = splits.FinishedAt(run)
     if not finished or not run.route then return end
     local best = db.best[run.route]
     local total = finished - run.start
+    if finished <= (db.bestFrom or 0) then return end -- forgotten by hand
     if best and best.total <= total then return end
     local new = { total = total, at = {} }
     for id, t in pairs(run.at) do new.at[id] = t - run.start end
@@ -180,6 +250,17 @@ end
 local DecideHeld
 
 local function Refresh() if splits.UpdateView then splits.UpdateView() end end
+
+local function AnnounceFinish(run)
+    run.announced = run.route
+    local total, best = splits.FinishedAt(run) - run.start, splits.GetBest(run)
+    local text = run.route .. " Zul'Farrak run done in " .. splits.FormatTime(total)
+    if not best then text = text .. "."
+    elseif total < best.total then text = text .. ", a new best by " .. splits.FormatTime(best.total - total) .. "!"
+    else text = text .. ", " .. splits.FormatTime(total - best.total) .. " behind your best." end
+    ns.Print(text)
+    splits.OnFinished(run)
+end
 
 -- guess: a later, better signal may replace this time.
 local function Mark(id, how, time, guess)
@@ -199,16 +280,7 @@ local function Mark(id, how, time, guess)
     end
     Log(id .. ": " .. how)
     if run.at.cage then Note(id .. ": " .. how) end
-    local finished = splits.FinishedAt(run)
-    if finished and not wasFinished then
-        local total, best = finished - run.start, splits.GetBest(run)
-        local text = run.route .. " Zul'Farrak run done in " .. splits.FormatTime(total)
-        if not best then text = text .. "."
-        elseif total < best.total then text = text .. ", a new best by " .. splits.FormatTime(best.total - total) .. "!"
-        else text = text .. ", " .. splits.FormatTime(total - best.total) .. " behind your best." end
-        ns.Print(text)
-        splits.OnFinished(run)
-    end
+    if splits.FinishedAt(run) and not wasFinished then AnnounceFinish(run) end
     Refresh()
 end
 
@@ -226,8 +298,10 @@ function splits.ClearStep(id)
 end
 
 function splits.ToggleRoute()
-    if not db.run then return end
-    db.run.route = db.run.route == "full" and "skip" or "full"
+    local run = db.run
+    if not run then return end
+    run.route = run.route == "full" and "skip" or "full"
+    if splits.FinishedAt(run) and run.announced ~= run.route then AnnounceFinish(run) end
     Refresh()
 end
 
@@ -263,7 +337,7 @@ local function OnEnter(continue, isLogin)
         Conclude(db.held) -- most likely over, so its time already counts as the one to beat
     end
     db.wasReset = nil
-    db.run = NewRun(enteredAt)
+    db.run = NewRun(enteredAt, run and run.route)
 end
 
 -- Something happened that is only possible once per instance: same tells whether the held run could be its instance.
@@ -305,7 +379,7 @@ local function OnEncounter(id, killed)
     if killed and run.dead[id] and GetServerTime() - run.dead[id] > SAME_KILL then
         -- Killed twice, so this is a new instance after all: we logged in there in the middle of an unfinished run.
         Conclude(run)
-        run = NewRun(math.max(db.enteredAt or 0, run.dead[id]))
+        run = NewRun(math.max(db.enteredAt or 0, run.dead[id]), run.route)
         db.run = run
         Log("boss " .. id .. " again, so this is a new run")
     end
@@ -599,6 +673,8 @@ function splits.OnLogin()
                 db.zoneName = Plain(zoneName)
                 enteredAt = GetServerTime()
                 OnEnter(isLogin or isReload or (ghostLeft and db.run ~= nil), isLogin)
+            elseif db.run and not ghostLeft and BecomeSkip(db.run) then
+                AnnounceFinish(db.run) -- left without going to the stairs
             end
             Refresh()
         elseif event == "CHAT_MSG_SYSTEM" then
@@ -629,9 +705,7 @@ function splits.OnSlash(cmd)
     elseif cmd == "drops" then
         splits.ToggleDrops()
     elseif cmd == "reset" then
-        splits.db.best = {}
-        ns.Print("best Zul'Farrak times forgotten.")
-        Refresh()
+        splits.ResetBest()
     else
         ns.Print(splits.help[1])
     end
