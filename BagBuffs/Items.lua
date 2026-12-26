@@ -1,5 +1,5 @@
 -- Bag indicators: turns an item ID into what the item gives.
--- Entry: { gives = { slot = amount }, spell, on }
+-- Entry: { gives = { slot = amount }, spell, on, hand, poison, rank, family }
 
 local _, ns = ...
 local bags = ns.modules.bags
@@ -15,6 +15,17 @@ end
 for id, e in pairs(bags.WEAPON_ITEMS) do
     e.gives = { weapon = 1 }
     byItem[id] = e
+end
+for _, ranks in ipairs(bags.POISONS) do
+    for rank, id in ipairs(ranks) do
+        byItem[id] = { gives = { weapon = 1 }, on = "any", poison = true, rank = rank, family = ranks[1] }
+    end
+end
+
+-- The ID an item has in the quick use list: all ranks of a poison are one entry there, under the lowest rank.
+function bags.GetQuickID(itemID)
+    local entry = byItem[itemID]
+    return entry and entry.family or itemID
 end
 
 -- Reads food and scrolls from their "Use:" text. Exposed for testing.
@@ -53,4 +64,24 @@ function bags.GetEntry(itemID)
             return entry
         end
     end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Groups, in the order the consumables are listed in: food, then everything you drink or use on yourself
+-- (elixirs, flasks, scrolls ...), then what goes on a weapon.
+---------------------------------------------------------------------------------------------------
+local FOOD, ELIXIR, WEAPON = 1, 2, 3
+
+-- Returns nil while the item's data isn't loaded yet.
+function bags.GetGroup(itemID)
+    local entry = bags.GetEntry(itemID)
+    if not entry then return byItem[itemID] == false and ELIXIR or nil end
+    return entry.gives.wellfed and FOOD or entry.gives.weapon and WEAPON or ELIXIR
+end
+
+-- Whether using the item ends the meal you're eating: applying something to a weapon stands you up, and other
+-- food starts over.
+function bags.BreaksEating(itemID)
+    local group = bags.GetGroup(itemID)
+    return group == WEAPON or group == FOOD
 end

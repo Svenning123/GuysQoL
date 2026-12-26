@@ -5,6 +5,7 @@ local _, ns = ...
 local bags = ns.modules.bags
 
 local ROW_HEIGHT = 28
+local HANDS = { main = "Main", off = "Off", both = "Both" }
 
 local list
 local rows = {}
@@ -36,12 +37,29 @@ local function CreateRow(i)
     row.down = AddButton(row, "Down", 60, row.remove, function(id) bags.MoveQuick(id, 1) end)
     row.up = AddButton(row, "Up", 60, row.down, function(id) bags.MoveQuick(id, -1) end)
 
+    -- Only on weapon items. Its place stays empty on the others, so that the names end at the same point.
+    row.hand = AddButton(row, "", 60, row.up, bags.CycleHand)
+    row.hand:SetScript("OnEnter", bags.ShowHandTooltip)
+    row.hand:SetScript("OnLeave", GameTooltip_Hide)
+
     row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-    row.name:SetPoint("RIGHT", row.up, "LEFT", -10, 0)
+    row.name:SetPoint("RIGHT", row.hand, "LEFT", -10, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     return row
+end
+
+-- The item to show for an entry: of a poison the highest rank you carry.
+local function ShownItem(id)
+    for _, ranks in ipairs(bags.POISONS) do
+        if ranks[1] == id then
+            for i = #ranks, 1, -1 do
+                if C_Item.GetItemCount(ranks[i]) > 0 then return ranks[i] end
+            end
+        end
+    end
+    return id
 end
 
 function bags.RefreshQuickList()
@@ -51,6 +69,10 @@ function bags.RefreshQuickList()
         local row = rows[i] or CreateRow(i)
         rows[i] = row
         row.itemID = id
+        local hand = bags.GetHand(id)
+        row.hand:SetShown(hand ~= nil)
+        row.hand:SetText(HANDS[hand] or "")
+        id = ShownItem(id)
         local name, count = C_Item.GetItemNameByID(id), C_Item.GetItemCount(id)
         if not name then Item:CreateFromItemID(id):ContinueOnItemLoad(bags.RefreshQuickList) end
         local carried = count > 0

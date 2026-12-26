@@ -5,10 +5,14 @@ local bags = ns.modules.bags
 
 ---------------------------------------------------------------------------------------------------
 -- Current buffs. Returns nil while they can't be read (combat), otherwise
---   { slots = { slot = { value, left, name, spell } }, class = { int = "Arcane Intellect" } }
--- left is seconds remaining, math.huge for a buff without a duration.
+--   { slots = { slot = { value, left, name, spell } }, class = { int = "Arcane Intellect" }, eatingSince, fedSince }
+-- left is seconds remaining, math.huge for a buff without a duration. The last two are the GetTime() at which the
+-- meal you're eating began and Well Fed was last gained or renewed, nil without them.
 ---------------------------------------------------------------------------------------------------
 local WELL_FED = "Well Fed"
+-- The buff while eating. Food that makes you well fed is cast as Nutritious Food, but its buff is plain Food, the
+-- same as for bread.
+local EATING = { ["Food"] = true, ["Nutritious Food"] = true }
 
 local function AddBuff(state, slot, value, left, name)
     local cur = state.slots[slot]
@@ -24,11 +28,18 @@ function bags.ReadBuffs()
     for i = 1, 255 do
         local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
         if not aura then break end
-        if issecretvalue(aura.spellId) or issecretvalue(aura.name) or issecretvalue(aura.expirationTime) then
+        if issecretvalue(aura.spellId) or issecretvalue(aura.name) or issecretvalue(aura.expirationTime)
+            or issecretvalue(aura.duration) then
             return nil
         end
         local left = aura.expirationTime > 0 and aura.expirationTime - now or math.huge
+        local since = aura.expirationTime - (aura.duration or 0)
         local entry = bags.BySpell[aura.spellId]
+        if EATING[aura.name] then
+            state.eatingSince = math.max(state.eatingSince or 0, since)
+        elseif aura.name == WELL_FED or (entry and entry.gives.wellfed) then
+            state.fedSince = math.max(state.fedSince or 0, since)
+        end
         if entry then
             for slot, value in pairs(entry.gives) do AddBuff(state, slot, value, left, aura.name) end
         elseif aura.name == WELL_FED then
@@ -59,43 +70,70 @@ local function WeaponSubclass(invSlot)
     return classID == Enum.ItemClass.Weapon and subclassID or nil
 end
 
--- Seconds left of the oil/stone on a weapon, nil without one. Imbues and poisons are a separate type
--- that stacks with oils and stones, so they are ignored.
-local function OilTimeLeft(weaponSlot)
+local LOW_CHARGES = 20 -- hits left on a poison when it counts as running out
+
+-- What is on a weapon: seconds left of the oil or stone, seconds left of the poison, and whether the poison is
+-- nearly used up. Nil without one. They are separate types that stack. A poison without charges reports 0.
+local function ReadEnchants(weaponSlot)
+    local oil, poison, low
     for _, e in ipairs(C_Item.GetWeaponEnchantInfo(weaponSlot) or {}) do
+        local left = (e.timeLeft or 0) / 1000
         if e.hasEnchant and e.enchantType == Enum.ItemEnchantType.Temporary then
-            return (e.timeLeft or 0) / 1000
+            oil = oil or left
+        elseif e.hasEnchant and e.enchantType == Enum.ItemEnchantType.Imbue then
+            poison = poison or left
+            low = (e.charges or 0) > 0 and e.charges < LOW_CHARGES
         end
     end
+    return oil, poison, low
 end
 
--- { { subclass, main, left } ... } for each equipped weapon
+-- { { subclass, main, oil, poison, low } ... } for each equipped weapon
 function bags.ReadWeapons()
     local out = {}
     for _, w in ipairs({ { INVSLOT_MAINHAND, Enum.WeaponSlot.MainHand, true }, { INVSLOT_OFFHAND, Enum.WeaponSlot.OffHand } }) do
         local subclass = WeaponSubclass(w[1])
-        if subclass then out[#out + 1] = { subclass = subclass, main = w[3], left = OilTimeLeft(w[2]) } end
+        if subclass then
+            local oil, poison, low = ReadEnchants(w[2])
+            out[#out + 1] = { subclass = subclass, main = w[3], oil = oil, poison = poison, low = low }
+        end
     end
     return out
 end
 
-local function WeaponStatus(entry, weapons, soon)
-    local left, slot = math.huge, nil
-    for _, w in ipairs(weapons) do
-        local fits = entry.on == "melee" or (entry.on == "main" and w.main)
-            or (entry.on == "sharp" and SHARP[w.subclass]) or (entry.on == "blunt" and BLUNT[w.subclass])
-        if fits then
-            local invSlot = w.main and INVSLOT_MAINHAND or INVSLOT_OFFHAND
-            if not w.left then
-                return "missing", w.main and "Main hand has no oil or stone" or "Off hand has no stone", invSlot,
-                    { "weapon" .. invSlot }
+local function Fits(entry, weapon)
+    return entry.on == "any" or (entry.on == "sharp" and SHARP[weapon.subclass])
+        or (entry.on == "blunt" and BLUNT[weapon.subclass]) or false
+end
+
+-- hand: "main", "off" or "both", where the item should go.
+local function WeaponStatus(entry, weapons, soon, hand)
+    local what = entry.poison and "poison" or "oil or stone"
+    local bare, covered, unfit = {}, false, false
+    local low
+    for _, w in ipairs(weapons) do -- the main hand comes first
+        if Fits(entry, w) and (hand == "both" or (hand == "main") == (w.main == true)) then
+            local weapon = { slot = w.main and INVSLOT_MAINHAND or INVSLOT_OFFHAND, name = w.main and "Main hand" or "Off hand" }
+            weapon.left = w[entry.poison and "poison" or "oil"]
+            if not weapon.left then
+                bare[#bare + 1] = weapon
+            else
+                covered = true
+                if entry.poison and w.low and soon > 0 then weapon.left = 0 end
+                if weapon.left < soon and (not low or weapon.left < low.left) then low = weapon end
             end
-            if not slot or w.left < left then left, slot = w.left, invSlot end
+        elseif Fits(entry, w) then
+            unfit = true
         end
     end
-    if not slot then return nil end
-    if left < soon then return "expiring", "Weapon oil/stone is running out", slot end
-    return "active", "Weapon already has an oil or stone"
+    if bare[1] then
+        local where = bare[2] and "Both hands have" or bare[1].name .. " has"
+        -- Only the first of two hands: each use covers one.
+        return "missing", where .. " no " .. what, bare[1].slot, { (entry.poison and "poison" or "weapon") .. bare[1].slot }
+    end
+    if low then return "expiring", low.name .. " " .. what .. " is running out", low.slot end
+    if covered then return "active", "Weapon already has " .. (entry.poison and "a poison" or "an oil or stone") end
+    if unfit then return "unfit", "Doesn't fit the hand you chose" end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -104,13 +142,14 @@ end
 --   "expiring"  you have it, but it runs out soon
 --   "blocked"   a class buff makes it useless right now
 --   "active"    already covered by this or a better buff
---   nil         an oil or stone that fits none of your weapons
--- Second return is the reason, shown in the tooltip; third the weapon slot an oil or stone should go on;
+--   "unfit"     a weapon item that only fits the hand you didn't choose
+--   nil         a weapon item that fits none of your weapons
+-- Second return is the reason, shown in the tooltip; third the weapon slot a weapon item should go on;
 -- fourth, for "missing", the list of slots it would fill.
--- ctx = { state, weapons, soon }
+-- ctx = { state, weapons, soon }; hand: for weapon items, see WeaponStatus, both without it.
 ---------------------------------------------------------------------------------------------------
-function bags.GetStatus(entry, ctx)
-    if entry.on then return WeaponStatus(entry, ctx.weapons, ctx.soon) end
+function bags.GetStatus(entry, ctx, hand)
+    if entry.on then return WeaponStatus(entry, ctx.weapons, ctx.soon, hand or entry.hand or "both") end
 
     local missing, expiring, active, blocked
     local slots = {}

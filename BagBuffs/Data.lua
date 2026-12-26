@@ -38,7 +38,7 @@ bags.SLOTS = {
     alcohol = { label = "Alcohol", exclusive = true },
     blasted = { label = "Blasted Lands buff", exclusive = true },
     zanza   = { label = "Zanza", exclusive = true },
-    weapon  = { label = "Weapon oil/stone", exclusive = true },
+    weapon  = { label = "Weapon oil/stone/poison", exclusive = true },
 }
 
 -- Class buffs that cancel a slot, by buff name.
@@ -145,20 +145,32 @@ bags.CONSUMABLES = {
     { item = 20081, spell = 24383, gives = { zanza = 1 } }, -- zanzaswift
 }
 
--- Weapon oils and stones. on: which weapons take it (see Status.lua).
+-- Weapon oils and stones. on: which weapons take it (see Status.lua); hand: where it goes unless the player chose
+-- otherwise, both hands without it.
 bags.WEAPON_ITEMS = {
-    [20749] = { on = "main" }, -- Brilliant Wizard Oil
-    [20748] = { on = "main" }, -- Brilliant Mana Oil
-    [20750] = { on = "main" }, -- Wizard Oil
-    [20747] = { on = "main" }, -- Lesser Mana Oil
-    [20746] = { on = "main" }, -- Lesser Wizard Oil
-    [20745] = { on = "main" }, -- Minor Mana Oil
-    [20744] = { on = "main" }, -- Minor Wizard Oil
-    [23123] = { on = "main" }, -- Blessed Wizard Oil
-    [3824]  = { on = "main" }, -- Shadow Oil
-    [3829]  = { on = "main" }, -- Frost Oil
-    [18262] = { on = "melee" }, -- Elemental Sharpening Stone
-    [23122] = { on = "melee" }, -- Consecrated Sharpening Stone
+    [20749] = { on = "any", hand = "main" }, -- Brilliant Wizard Oil
+    [20748] = { on = "any", hand = "main" }, -- Brilliant Mana Oil
+    [20750] = { on = "any", hand = "main" }, -- Wizard Oil
+    [20747] = { on = "any", hand = "main" }, -- Lesser Mana Oil
+    [20746] = { on = "any", hand = "main" }, -- Lesser Wizard Oil
+    [20745] = { on = "any", hand = "main" }, -- Minor Mana Oil
+    [20744] = { on = "any", hand = "main" }, -- Minor Wizard Oil
+    [23123] = { on = "any", hand = "main" }, -- Blessed Wizard Oil
+    [3824]  = { on = "any", hand = "main" }, -- Shadow Oil
+    [3829]  = { on = "any", hand = "main" }, -- Frost Oil
+    [18262] = { on = "any" }, -- Elemental Sharpening Stone
+    [23122] = { on = "any" }, -- Consecrated Sharpening Stone
     [12404] = { on = "sharp" }, -- Dense Sharpening Stone
     [12643] = { on = "blunt" }, -- Dense Weightstone
+}
+
+-- Rogue poisons, each from its lowest to its highest rank. The game keeps them apart from oils and stones: a weapon
+-- can have one of each (the poisons' spells use the same effect as Rockbiter, enchant type Imbue).
+-- Occult, Atrophic, Numbing and Sebacious Poison are left out: they are in the game data, but nobody has seen them.
+bags.POISONS = {
+    { 6947, 6949, 6950, 8926, 8927, 8928 }, -- Instant
+    { 2892, 2893, 8984, 8985, 20844 },      -- Deadly
+    { 10918, 10920, 10921, 10922 },         -- Wound
+    { 3775, 3776 },                         -- Crippling
+    { 5237, 6951, 9186 },                   -- Mind-numbing
 }

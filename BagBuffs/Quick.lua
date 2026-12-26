@@ -1,6 +1,7 @@
 -- Bag indicators: "quick use". While a consumable marked with a star is missing its buff, the bag icon and the
 -- screen icon show that consumable, and clicking the icon uses it. Everything else you carry is left alone.
--- The order is the player's own: the list in the options (QuickList.lua), from the top down.
+-- The order is the player's own: the list in the options (QuickList.lua), from the top down. The one exception is
+-- a meal: until it has made you well fed, items that would end it are skipped.
 --
 -- Using an item takes a secure button, and whatever that is attached to becomes protected in combat. So there is
 -- one button, belonging to UIParent, that is laid over an icon by screen position while the mouse is on it.
@@ -10,7 +11,7 @@ local bags = ns.modules.bags
 
 bags.ICON = "Interface\\Icons\\INV_Potion_97"
 
-local current       -- what a click uses now: { id, name, weapon, slots, busy }, or nil
+local current       -- what a click uses now: { id, name, weapon, slots, busy, meal }, or nil
 local remaining = 0 -- quick use buffs that are missing
 local button, owner -- the secure button and the icon it lies on
 local hosts = {}
@@ -24,23 +25,67 @@ function bags.GetQuickList()
     if not list then
         list = {}
         -- Until 0.12.0 all characters shared their stars, without an order.
-        for id in pairs(bags.db.quick) do list[#list + 1] = id end
-        table.sort(list)
-        bags.db.quickLists[guid] = list
+        local groups, loaded = {}, true
+        for id in pairs(bags.db.quick) do
+            list[#list + 1] = id
+            groups[id] = bags.GetGroup(id)
+            if not groups[id] then groups[id], loaded = math.huge, false end
+        end
+        table.sort(list, function(a, b)
+            if groups[a] ~= groups[b] then return groups[a] < groups[b] end
+            return a < b
+        end)
+        -- Food is only known once its data has loaded. Until then the order isn't final.
+        if loaded then bags.db.quickLists[guid] = list end
     end
     return list
 end
 
-function bags.IsQuick(itemID) return tContains(bags.GetQuickList(), itemID) == true end
+-- The same list, about to be changed by the player: from now on it is theirs.
+local function EditQuickList()
+    local list = bags.GetQuickList()
+    bags.db.quickLists[UnitGUID("player")] = list
+    return list
+end
+
+function bags.IsQuick(itemID) return tContains(bags.GetQuickList(), bags.GetQuickID(itemID)) == true end
 
 local function ListChanged()
     bags.RefreshQuickList()
     bags.Refresh()
 end
 
+-- The hand a weapon item goes on: "main", "off" or "both", nil for everything else. Chosen in the menu or the
+-- options; until then it is the item's own default.
+function bags.GetHand(itemID)
+    local entry = bags.GetEntry(itemID)
+    if not entry or not entry.on then return nil end
+    local hands = bags.db.quickHands[UnitGUID("player")]
+    return hands and hands[bags.GetQuickID(itemID)] or entry.hand or "both"
+end
+
+function bags.SetHand(itemID, hand)
+    local guid = UnitGUID("player")
+    local hands = bags.db.quickHands[guid] or {}
+    bags.db.quickHands[guid] = hands
+    hands[bags.GetQuickID(itemID)] = hand
+    ListChanged()
+end
+
+local NEXT_HAND = { main = "off", off = "both", both = "main" }
+function bags.CycleHand(itemID) bags.SetHand(itemID, NEXT_HAND[bags.GetHand(itemID)]) end
+
+function bags.ShowHandTooltip(owner)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Weapon hand", 1, 1, 1)
+    GameTooltip:AddLine("Which weapon this goes on: the main hand, the off hand, or both, main hand first. Click to change.", nil, nil, nil, true)
+    GameTooltip:Show()
+end
+
 -- New ones go to the bottom.
 function bags.SetQuick(itemID, on)
-    local list = bags.GetQuickList()
+    itemID = bags.GetQuickID(itemID)
+    local list = EditQuickList()
     for i = #list, 1, -1 do
         if list[i] == itemID then
             if on then return end
@@ -53,7 +98,7 @@ end
 
 -- by: -1 moves it up one place, 1 down.
 function bags.MoveQuick(itemID, by)
-    local list = bags.GetQuickList()
+    local list = EditQuickList()
     for i, id in ipairs(list) do
         if id == itemID then
             if list[i + by] then list[i], list[i + by] = list[i + by], id end
@@ -66,13 +111,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Choosing the item
 ---------------------------------------------------------------------------------------------------
--- Clicked items whose buff isn't there yet: itemID -> { slots, count, at, wait, max, used }. The icon stays on a
--- clicked item until it has really been used (you have one less). After that, until the buff arrives, nothing for
--- the same slot is offered, so clicking fast can't use up a second one.
+-- Clicked items whose buff isn't there yet: itemID -> { slots, count, at, wait, max, used, food, eaten }. The icon
+-- stays on a clicked item until it has really been used (you have one less). After that, until the buff arrives,
+-- nothing for the same slot is offered, so clicking fast can't use up a second one.
 local pending = {}
 local GCD = 1.5
 local FAILED, FAILED_WEAPON = 1.5, 4 -- seconds after which an unchanged item count means it wasn't used; oils have a cast time
 local ARRIVE, ARRIVE_FOOD = 6, 35    -- longest wait for the buff; Well Fed only comes after eating for a while
+local MEAL, MEAL_LIMIT = 10, 15      -- seconds of eating until Well Fed; past the limit it was food without a buff
 
 local function Overlaps(a, b)
     for _, slot in ipairs(a) do
@@ -81,7 +127,17 @@ local function Overlaps(a, b)
     return false
 end
 
-local function PrunePending(items, active)
+-- When the meal began that is about to make you well fed, or nil. Well Fed from before the meal doesn't count.
+-- Right after a click on food its buff isn't there yet, so the click counts until then.
+local function GetMeal(state)
+    local since = state and state.eatingSince
+    if since and GetTime() - since < MEAL_LIMIT and (state.fedSince or 0) <= since then return since end
+    for _, p in pairs(pending) do
+        if p.food and not p.eaten and GetTime() - p.at < p.wait then return p.at end
+    end
+end
+
+local function PrunePending(items, active, state)
     local byID = {}
     for _, item in ipairs(items) do byID[item.id] = item end
     for id, p in pairs(pending) do
@@ -89,7 +145,10 @@ local function PrunePending(items, active)
         if C_Item.GetItemCount(id) < p.count then p.used = true end
         local arrived = active[id] or (item and (item.status ~= "missing" or not Overlaps(item.slots, p.slots)))
         local failed = elapsed >= p.wait and not p.used
-        if arrived or failed or elapsed >= p.max then pending[id] = nil end
+        -- A second of slack: the meal's time comes from the server.
+        if p.food and state.eatingSince and state.eatingSince > p.at - 1 then p.eaten = true end
+        local stopped = p.eaten and not state.eatingSince -- stood up too early
+        if arrived or failed or stopped or elapsed >= p.max then pending[id] = nil end
     end
 end
 
@@ -112,13 +171,24 @@ local function IsReady(itemID)
     return GetCooldown(itemID) == 0 and not UnitCastingInfo("player")
 end
 
--- items: what CollectUsable found, or nil while buffs can't be read. Call before drawing the icons.
-function bags.UpdateQuick(items, active)
+local mealTimer -- the meal whose limit has a refresh waiting; nothing else happens at that moment
+
+-- items: what CollectUsable found, or nil while buffs can't be read. state: from ReadBuffs. Call before drawing the
+-- icons.
+function bags.UpdateQuick(items, active, state)
     current, remaining = nil, 0
     if not items then return end
-    PrunePending(items, active)
+    PrunePending(items, active, state)
+    local meal = GetMeal(state)
+    if meal and meal ~= mealTimer then
+        mealTimer = meal
+        C_Timer.After(meal + MEAL_LIMIT - GetTime() + 0.1, bags.Refresh)
+    end
     local byID, quick = {}, {}
-    for _, item in ipairs(items) do byID[item.id] = item end
+    for _, item in ipairs(items) do -- of a poison the highest rank
+        local id = bags.GetQuickID(item.id)
+        if not byID[id] or bags.GetEntry(item.id).rank > bags.GetEntry(byID[id].id).rank then byID[id] = item end
+    end
     for _, id in ipairs(bags.GetQuickList()) do
         local item = byID[id]
         if item and item.status == "missing" then quick[#quick + 1] = item end
@@ -131,8 +201,11 @@ function bags.UpdateQuick(items, active)
         end
     end
     local pick -- an item with a longer cooldown of its own shouldn't hold up the others
+    local held -- the first one that has to wait for the meal
     for _, item in ipairs(quick) do
-        if not IsWaiting(item) then
+        if meal and bags.BreaksEating(item.id) then
+            held = held or item
+        elseif not IsWaiting(item) then
             local left, duration = GetCooldown(item.id)
             if left == 0 or duration <= GCD then pick = item break end
             pick = pick or item
@@ -140,6 +213,8 @@ function bags.UpdateQuick(items, active)
     end
     if pick then
         current = { id = pick.id, name = pick.name, weapon = pick.weapon, slots = pick.slots }
+    elseif held then
+        current = { id = held.id, name = held.name, weapon = held.weapon, busy = true, meal = meal }
     elseif quick[1] then
         current = { id = quick[1].id, name = quick[1].name, busy = true }
     end
@@ -155,7 +230,7 @@ function bags.SetUse(b, item)
     if item then
         b:SetAttribute("item", "item:" .. item.id)
         b:SetAttribute("unit", not item.weapon and "player" or nil) -- scrolls go on you, not your target
-        b:SetAttribute("target-slot", item.weapon)                  -- oils go on the weapon that needs one
+        b:SetAttribute("target-slot", item.weapon)                  -- weapon items go on the weapon that needs one
     end
     b:SetAttribute("type", item and "item" or nil)
 end
@@ -169,7 +244,9 @@ end
 
 local function ShowTooltip()
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-    GameTooltip:AddLine((current.busy and "Waiting for the buff: " or "Click to use: ") .. current.name, 1, 1, 1)
+    local what = current.meal and current.weapon and "After eating: " or current.busy and "Waiting for the buff: " or "Click to use: "
+    local hand = current.weapon and (current.weapon == INVSLOT_MAINHAND and " (main hand)" or " (off hand)") or ""
+    GameTooltip:AddLine(what .. current.name .. hand, 1, 1, 1)
     if remaining > 1 then GameTooltip:AddLine("Quick use buffs missing: " .. remaining, 0.6, 0.6, 0.6) end
     GameTooltip:Show()
 end
@@ -181,11 +258,13 @@ local function UpdateButton()
 end
 
 -- A click the game would refuse, during the global cooldown or a cast, is swallowed. The item stays on offer, so
--- clicking on uses it as soon as it's ready.
+-- clicking on uses it as soon as it's ready. So is one that would end a meal begun since the last refresh.
 local swallowed = false
 
 local function BeforeClick()
-    if InCombatLockdown() or not current or current.busy or IsReady(current.id) then return end
+    if InCombatLockdown() or not current or current.busy then return end
+    local endsMeal = bags.BreaksEating(current.id) and GetMeal(bags.ReadBuffs())
+    if IsReady(current.id) and not endsMeal then return end
     swallowed = true
     bags.SetUse(button, nil)
 end
@@ -200,7 +279,8 @@ local function OnClicked()
     local food = tContains(current.slots, "wellfed")
     local wait = current.weapon and FAILED_WEAPON or FAILED
     local max = food and ARRIVE_FOOD or ARRIVE
-    pending[current.id] = { slots = current.slots, count = C_Item.GetItemCount(current.id), at = GetTime(), wait = wait, max = max }
+    pending[current.id] = { slots = current.slots, count = C_Item.GetItemCount(current.id), at = GetTime(), wait = wait, max = max,
+        food = food }
     current.busy = true
     UpdateButton() -- at once: the next click must not use the same item again
     bags.Refresh()
@@ -274,7 +354,13 @@ end
 
 local function DrawHostCooldown(host)
     host.itemID = current and current.id
-    if current then bags.DrawCooldown(host) else CooldownFrame_Set(host.cooldown, 0, 0, 0) end
+    if current and current.meal then
+        CooldownFrame_Set(host.cooldown, current.meal, MEAL, 1)
+    elseif current then
+        bags.DrawCooldown(host)
+    else
+        CooldownFrame_Set(host.cooldown, 0, 0, 0)
+    end
 end
 
 -- Draws an icon as the item to use. Returns false when there is none, and the icon should look normal.

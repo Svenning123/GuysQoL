@@ -13,6 +13,7 @@ bags.defaults = {
     indicatorSize = 36,
     weapons = true,
     quickLists = {},     -- character GUID -> item IDs the icon may use, in order
+    quickHands = {},     -- character GUID -> { item ID -> "main", "off" or "both" }, where the player chose one
     quick = {},          -- itemID -> true: the shared stars until 0.12.0, copied to each character's list
     items = {},          -- itemID -> "never" to leave it out
 }
@@ -102,7 +103,7 @@ function bags.ItemStatus(itemID, ctx)
     if not entry then return nil end
     local minLevel = select(5, C_Item.GetItemInfo(itemID))
     if minLevel and minLevel > ctx.level then return nil end
-    return bags.GetStatus(entry, ctx)
+    return bags.GetStatus(entry, ctx, bags.GetHand(itemID))
 end
 
 -- Draws one bag button. Without ctx it is cleared.
@@ -139,7 +140,7 @@ local function RefreshAll()
     bags.UpdateBagnon(context)
     local items, active
     if context then items, active = bags.CollectUsable(context) end
-    bags.UpdateQuick(items, active)
+    bags.UpdateQuick(items, active, context and context.state)
     bags.UpdateList(items, active)
     bags.UpdateIndicator(items)
     bags.RefreshQuickButton()

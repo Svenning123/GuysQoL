@@ -116,7 +116,8 @@ local function AddBagsPage()
 
     Slider(page, BagProxy(page, "soonMinutes", Settings.VarType.Number, "Running out (minutes)"), 0, 30, 1,
         "Orange glow when less than this is left. 0 turns it off.")
-    BagCheckbox(page, "weapons", "Include weapon oils and stones", "Mark oils and stones when a weapon has none.")
+    BagCheckbox(page, "weapons", "Include weapon oils, stones and poisons",
+        "Mark oils, stones and rogue poisons when a weapon has none. A weapon can have an oil or stone and a poison at once.")
 
     Header(layout, "In your bags")
     BagCheckbox(page, "showGlow", "Highlight consumables",

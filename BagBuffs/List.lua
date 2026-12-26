@@ -9,8 +9,9 @@
 local _, ns = ...
 local bags = ns.modules.bags
 
-local ORDER = { missing = 1, expiring = 2 }
-local ROW_HEIGHT, WIDTH, PADDING, HEADER = 22, 290, 6, 20
+local ORDER = { missing = 1, expiring = 2, active = 3, blocked = 4, unfit = 5 }
+local REASONS = { blocked = "doesn't stack", unfit = "doesn't fit" }
+local ROW_HEIGHT, WIDTH, PADDING, HEADER = 22, 320, 6, 20
 local CLOSE_DELAY = 0.4 -- seconds the mouse may be off the icon and the menu
 
 local icon, menu
@@ -18,10 +19,19 @@ local rows = {}
 local order = {}  -- item IDs in the open menu, top to bottom
 local usable = {} -- itemID -> item, as of the last refresh
 local items = {}
-local active = {} -- itemID -> "active" / "blocked" for carried consumables that would do nothing now
+local active = {} -- itemID -> "active" / "blocked" / "unfit" for carried consumables that would do nothing now
 
--- Every carried consumable that is missing or running out: { id, count, status, reason, name, weapon, slots }, missing first.
--- Second return: the others, itemID -> "active" or "blocked".
+-- Food first, then elixirs and the like, then weapon items. Within those, the ones worth using come first.
+local function ListedBefore(a, b)
+    if a.group ~= b.group then return a.group < b.group end
+    if a.status ~= b.status then return ORDER[a.status] < ORDER[b.status] end
+    if a.name and b.name then return a.name < b.name end
+    return a.id < b.id
+end
+
+-- Every carried consumable that is missing or running out: { id, count, status, reason, name, weapon, slots, group },
+-- in the order they are listed.
+-- Second return: the others, itemID -> "active", "blocked" or "unfit".
 function bags.CollectUsable(ctx)
     local list, byID, covered = {}, {}, {}
     for bag = 0, Constants.InventoryConstants.NumBagSlots do
@@ -32,9 +42,9 @@ function bags.CollectUsable(ctx)
                 byID[id].count = byID[id].count + info.stackCount
             elseif id then
                 local status, reason, weapon, slots = bags.ItemStatus(id, ctx)
-                if ORDER[status] then
+                if status == "missing" or status == "expiring" then
                     local item = { id = id, count = info.stackCount, status = status, reason = reason, weapon = weapon, slots = slots,
-                        name = C_Item.GetItemNameByID(id) or "item " .. id }
+                        group = bags.GetGroup(id), name = C_Item.GetItemNameByID(id) or "item " .. id }
                     byID[id] = item
                     list[#list + 1] = item
                 elseif status then
@@ -43,16 +53,23 @@ function bags.CollectUsable(ctx)
             end
         end
     end
-    table.sort(list, function(a, b)
-        if a.status ~= b.status then return ORDER[a.status] < ORDER[b.status] end
-        return a.name < b.name
-    end)
+    table.sort(list, ListedBefore)
     return list, covered
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Menu
 ---------------------------------------------------------------------------------------------------
+local HAND_WIDTH = 34
+local HANDS = { main = "MH", off = "OH", both = "Both" }
+
+local function DrawHand(row)
+    local hand = bags.GetHand(row.itemID)
+    row.hand:SetShown(hand ~= nil)
+    row.hand.text:SetText(HANDS[hand] or "")
+    row.reason:SetPoint("RIGHT", hand and -28 - HAND_WIDTH or -24, 0)
+end
+
 local function CreateRow(i)
     local row = CreateFrame("Button", "GuysQoLBagMenuRow" .. i, menu, "SecureActionButtonTemplate")
     row:SetSize(WIDTH - 2 * PADDING, ROW_HEIGHT)
@@ -67,7 +84,6 @@ local function CreateRow(i)
     row.cooldown:SetHideCountdownNumbers(true) -- the icon is too small for them
     row.cooldown:SetDrawEdge(false)
     row.reason = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.reason:SetPoint("RIGHT", -24, 0)
     row.star = CreateFrame("Button", nil, row)
     row.star:SetSize(18, 18)
     row.star:SetPoint("RIGHT", -2, 0)
@@ -82,6 +98,22 @@ local function CreateRow(i)
         GameTooltip:Show()
     end)
     row.star:SetScript("OnLeave", GameTooltip_Hide)
+    -- Weapon items only: the hand they go on. MH, OH or both, as letters that can be read at this size.
+    row.hand = CreateFrame("Button", nil, row, "BackdropTemplate")
+    row.hand:SetSize(HAND_WIDTH, 16)
+    row.hand:SetPoint("RIGHT", row.star, "LEFT", -4, 0)
+    row.hand:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    row.hand:SetBackdropColor(0.15, 0.15, 0.2, 1)
+    row.hand:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
+    row.hand:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    row.hand.text = row.hand:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.hand.text:SetPoint("CENTER")
+    row.hand:SetScript("OnClick", function()
+        bags.CycleHand(row.itemID) -- the refresh that follows points the row at the new hand
+        DrawHand(row)
+    end)
+    row.hand:SetScript("OnEnter", bags.ShowHandTooltip)
+    row.hand:SetScript("OnLeave", GameTooltip_Hide)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
     row.name:SetPoint("RIGHT", row.reason, "LEFT", -6, 0)
@@ -120,17 +152,18 @@ local function DrawRow(row, id)
         local color = bags.COLORS[item.status]
         row.name:SetText(item.name .. (item.count > 1 and " x" .. item.count or ""))
         row.name:SetTextColor(1, 1, 1)
-        row.reason:SetText((item.reason:gsub("^Not active: ", ""):gsub(" has no .*", ""):gsub(" is running out$", " low")))
+        row.reason:SetText((item.reason:gsub("^Not active: ", ""):gsub(" ha%a+ no .*", ""):gsub(" is running out$", " low")))
         row.reason:SetTextColor(color[1], color[2], color[3])
     else
         row.name:SetText(C_Item.GetItemNameByID(id) or "")
         row.name:SetTextColor(0.5, 0.5, 0.5)
-        row.reason:SetText(active[id] == "blocked" and "doesn't stack" or active[id] or "done")
+        row.reason:SetText(REASONS[active[id]] or active[id] or "done")
         row.reason:SetTextColor(0.5, 0.5, 0.5)
     end
     bags.SetUse(row, item)
     bags.DrawCooldown(row)
     bags.DrawStar(row)
+    DrawHand(row)
     row:Show()
 end
 
@@ -138,20 +171,16 @@ end
 local function DrawMenu()
     local listed = {}
     for _, id in ipairs(order) do listed[id] = true end
+    local new = {} -- all of them when the menu opens; later ones go below, so that no row moves
     for _, item in ipairs(items) do
-        if not listed[item.id] then order[#order + 1] = item.id end
-        listed[item.id] = true
+        if not listed[item.id] then new[#new + 1] = item end
     end
-    -- The ones that would do nothing now go last, greyed out, so they can get or lose their star too.
-    local rest = {}
-    for id in pairs(active) do
-        if not listed[id] then rest[#rest + 1] = id end
+    -- The ones that would do nothing now are there too, greyed out, so they can get or lose their star.
+    for id, status in pairs(active) do
+        if not listed[id] then new[#new + 1] = { id = id, status = status, group = bags.GetGroup(id) } end
     end
-    table.sort(rest, function(a, b)
-        if active[a] ~= active[b] then return active[a] == "active" end
-        return a < b
-    end)
-    for _, id in ipairs(rest) do order[#order + 1] = id end
+    table.sort(new, ListedBefore)
+    for _, item in ipairs(new) do order[#order + 1] = item.id end
     for i, id in ipairs(order) do DrawRow(rows[i] or CreateRow(i), id) end
     for i = #order + 1, #rows do rows[i]:Hide() end
     menu.title:SetText(#items > 0 and "Click to use.  Star: quick use" or "No buffs missing")
